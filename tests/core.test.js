@@ -238,3 +238,27 @@ test("store: a throwing change leaves the document untouched", () => {
   assert.equal(s.canUndo(), false);
   assert.equal(s.dirty, false);
 });
+
+test("model: saved views (presentation jump points)", () => {
+  const doc = model.createDocument();
+  assert.deepEqual(doc.views, []);
+  const a = model.addView(doc, { name: "Overview", start: U(1962, 10, 1), end: U(1962, 11, 1), scroll: 12.4 });
+  const b = model.addView(doc, { start: U(1962, 10, 22), end: U(1962, 10, 23) });
+  const c = model.addView(doc, { name: "First", start: U(1962, 10, 14), end: U(1962, 10, 15), index: 0 });
+  assert.equal(b.name, "View 2");
+  assert.equal(a.scroll, 12);
+  assert.deepEqual(doc.views.map(v => v.id), [c.id, a.id, b.id]);
+  model.moveView(doc, c.id, 5);
+  assert.deepEqual(doc.views.map(v => v.id), [a.id, b.id, c.id]);
+  assert.throws(() => model.addView(doc, { start: 5, end: 5 }));
+  model.update(doc, a.id, { start: U(1962, 12, 1), scroll: -3 });   // inverted -> swapped
+  assert.ok(a.end > a.start); assert.equal(a.scroll, 0);
+  assert.equal(model.find(doc, b.id).kind, "view");
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.deepEqual(back.views, doc.views);
+  assert.equal(model.extent(doc), null, "views don't count toward the data extent");
+  model.remove(doc, [b.id]);
+  assert.equal(doc.views.length, 2);
+  // older files without views still load
+  assert.deepEqual(model.fromJSON({ rows: [], events: [] }).views, []);
+});

@@ -15,6 +15,8 @@ A small, local timeline editor for processes, incidents and historical sequences
   - Or drag the bars: move in time, move to another row, drag an edge to resize.
   - Snapping is adjustable; hold Alt while dragging to turn it off.
 - **Zoom**: from minutes to millennia, with an adaptive two-level time axis.
+- **Minimap**: an overview strip of the whole timeline. Click or drag it to navigate.
+- **Saved views and presentation mode**: save important views and step through them full screen with smooth transitions. Works with presenter clickers.
 - **Undo/redo**, autosave to the browser as crash recovery, and a warning before closing with unsaved changes.
 - **Files**: one timeline is one readable `.json` file. In Edge/Chrome, *Save* writes back to the same file.
 - **Import** CSV or Excel `.xlsx`. German and English column names, `;` or `,` separators and Excel dates are recognised.
@@ -25,7 +27,7 @@ A small, local timeline editor for processes, incidents and historical sequences
 1. Download or clone the repository, e.g. *Code → Download ZIP*, and unzip it.
 2. Double-click **`Timeline.cmd`**. It opens the app in Edge as its own window.
    You can also open `index.html` in Edge or Chrome directly.
-3. Optional: open `examples/cuban-missile-crisis.json` (folder icon) to see an example.
+3. Optional: open `examples/cuban-missile-crisis.json` (folder icon) to see an example. It includes 5 saved views; press F5 to present it.
 
 Firefox works too, but it cannot write back to an opened file: *Save* downloads a new copy instead.
 
@@ -43,6 +45,24 @@ All buttons have tooltips; hover over them to see what they do and their shortcu
 | Pan in time | Shift + wheel, or drag the empty background |
 | Multi-select | Shift- or Ctrl-click |
 
+## Presenting
+
+1. Navigate to an important view and press **V** (or the bookmark button) to save it. Repeat for each view.
+   The views list (stacked bookmarks button) lets you jump to a view, rename it (double-click), reorder it (drag), update it to the current view (camera) or delete it.
+2. Press **F5** (or the play button) to start full screen from the first view. **Shift+F5** starts from the current view.
+3. Step through:
+
+| Keys | Action |
+|---|---|
+| PageDown, →, ↓, Space, Enter, click | Next view (presenter clickers send PageDown/PageUp) |
+| PageUp, ←, ↑, Backspace | Previous view |
+| Home / End, 1–9 | First / last view, or view n |
+| B or `.` | Black screen (any key returns) |
+| M | Show/hide minimap |
+| Esc | End presentation |
+
+The timeline can't be edited while presenting, so you can't change anything by accident. Each saved time range is shown exactly at any screen resolution, and text is enlarged on large screens and projectors.
+
 **Shortcuts:**
 
 | Keys | Action |
@@ -56,6 +76,10 @@ All buttons have tooltips; hover over them to see what they do and their shortcu
 | Ctrl+A | Select all events |
 | Esc | Cancel |
 | I | Show/hide inspector |
+| M | Show/hide minimap |
+| V | Save current view |
+| 1–9 | Jump to saved view 1–9 |
+| F5 | Present |
 
 ## Import format
 
@@ -83,6 +107,7 @@ Plain JSON. Times are written as `YYYY-MM-DD HH:MM` without a time zone (what yo
   "phases": [{ "id": "p1", "label": "Phase 1", "time": "2026-03-01 00:00", "color": "#555555", "dash": true }],
   "spans":  [{ "id": "s1", "label": "Exercise", "start": "2026-03-01 00:00", "end": "2026-03-03 00:00", "color": "#ccbb44", "opacity": 0.18 }],
   "links":  [{ "id": "l1", "from": "e1", "to": "e2", "label": "", "color": "#555555" }],
+  "views":  [{ "id": "v1", "name": "Overview", "start": "…", "end": "…", "scroll": 0 }],
   "view":   { "start": "…", "end": "…" } }
 ```
 

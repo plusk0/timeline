@@ -31,6 +31,13 @@
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
     vector: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>',
     print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+    viewAdd: '<path d="M7 3h10a1 1 0 0 1 1 1v17l-6-4.5L6 21V4a1 1 0 0 1 1-1z"/><path d="M12 7v6M9 10h6"/>',
+    views: '<path d="M10 3h9a1 1 0 0 1 1 1v14.5l-2.5-1.9"/><path d="M5 7h9a1 1 0 0 1 1 1v13l-5-3.8L5 21V8a1 1 0 0 1 1-1z"/>',
+    present: '<path d="M2.5 3.5h19"/><path d="M4 3.5V14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3.5"/><path d="M8 21l4-5 4 5"/><path d="M10.5 7v5l4-2.5z"/>',
+    minimap: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14.5h18"/><rect x="8.5" y="14.5" width="6" height="5.5" fill="currentColor" fill-opacity=".22"/>',
+    capture: '<path d="M4 7.5h3l1.6-2.5h6.8L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+    prev: '<path d="M15 6l-6 6 6 6"/>',
+    next: '<path d="M9 6l6 6-6 6"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'
   };
 

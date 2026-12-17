@@ -163,6 +163,43 @@
       "color": "#555555"
     }
   ],
+  "views": [
+    {
+      "id": "v_mxrp67bs1fh",
+      "name": "Overview",
+      "start": "1962-10-12 00:00",
+      "end": "1962-11-02 00:00",
+      "scroll": 0
+    },
+    {
+      "id": "v_mxrp67bs296",
+      "name": "Discovery and ExComm",
+      "start": "1962-10-13 00:00",
+      "end": "1962-10-24 00:00",
+      "scroll": 0
+    },
+    {
+      "id": "v_mxrp67bs39d",
+      "name": "Public crisis and quarantine",
+      "start": "1962-10-21 12:00",
+      "end": "1962-10-26 00:00",
+      "scroll": 0
+    },
+    {
+      "id": "v_mxrp67bs4fc",
+      "name": "Black Saturday",
+      "start": "1962-10-26 06:00",
+      "end": "1962-10-28 18:00",
+      "scroll": 0
+    },
+    {
+      "id": "v_mxrp67bs51y",
+      "name": "Resolution and end of quarantine",
+      "start": "1962-10-25 00:00",
+      "end": "1962-11-22 00:00",
+      "scroll": 0
+    }
+  ],
   "view": {
     "start": "1962-10-12 00:00",
     "end": "1962-11-02 00:00"

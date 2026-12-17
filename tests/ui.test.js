@@ -1,5 +1,5 @@
 // Unit tests for the DOM-free parts of the UI: marker band layout, drag-frozen lane layout,
-// link routing. Text width is stubbed (6.5 px per character) instead of measured on a canvas.
+// link routing, saved-view jump animation path, minimap mapping, presentation text scale. Text width is stubbed (6.5 px per character) instead of measured on a canvas.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -12,10 +12,11 @@ globalThis.window = globalThis;
 globalThis.document = {
   createElement: () => ({ getContext: () => ({ font: "", measureText: (t) => ({ width: t.length * 6.5 }) }) })
 };
-for (const f of ["js/core/time.js", "js/core/model.js", "js/ui/layout.js", "js/ui/render.js"]) {
+for (const f of ["js/core/time.js", "js/core/model.js", "js/ui/layout.js", "js/ui/render.js",
+  "js/ui/views.js", "js/ui/minimap.js", "js/ui/present.js"]) {
   vm.runInThisContext(fs.readFileSync(path.join(root, f), "utf8"), { filename: f });
 }
-const { time, model, layout, render } = globalThis.TL;
+const { time, model, layout, render, views, minimap, present } = globalThis.TL;
 const H = time.HOUR;
 const view = { start: 0, msPerPx: H / 40, width: 1000 };   // 40 px per hour
 
@@ -112,4 +113,154 @@ test("link routing: an outside label is never crossed; same-lane links hop over"
   const ys = r.d.match(/-?[\d.]+/g).map(Number).filter((_, i) => i % 2 === 1);
   assert.ok(Math.max(...ys) <= A.y + 0.01, "stays above the label line: " + r.d);
   assert.deepEqual(head(r).dir, [0, 1]);
+});
+
+// ---- saved views: jump animation ---------------------------------------------------------------
+const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, (msg || "") + ` ${a} vs ${b}`);
+
+test("views: ease-in-out is symmetric and hits the endpoints", () => {
+  assert.equal(views.ease(0), 0);
+  assert.equal(views.ease(1), 1);
+  close(views.ease(0.5), 0.5, 1e-12);
+  for (const t of [0.1, 0.3, 0.45]) close(views.ease(t) + views.ease(1 - t), 1, 1e-12);
+  assert.ok(views.ease(0.1) < 0.1 && views.ease(0.9) > 0.9, "slow in, slow out");
+});
+
+test("views: zoom path starts and ends exactly on the two ranges", () => {
+  const a = { start: 0, end: 10 * H }, b = { start: 50 * H, end: 52 * H };
+  const p = views.zoomPath(a, b);
+  assert.deepEqual(p.at(0), a);
+  assert.deepEqual(p.at(1), b);
+  const m = p.at(0.5);
+  assert.ok(m.end > m.start && isFinite(m.start) && isFinite(m.end));
+});
+
+test("views: a pure zoom runs in log space around a fixed centre", () => {
+  const a = { start: -500 * H, end: 500 * H }, b = { start: -H, end: H };   // 500x zoom in
+  const p = views.zoomPath(a, b);
+  for (const t of [0.25, 0.5, 0.75]) {
+    const r = p.at(t), w = r.end - r.start;
+    close((r.start + r.end) / 2, 0, 1e-6 * H, "centre stays");
+    close(Math.log(w), Math.log(1000 * H) + t * (Math.log(2 * H) - Math.log(1000 * H)), 1e-9, "log-linear span");
+  }
+});
+
+test("views: a long pan zooms out on the way and moves the centre monotonically", () => {
+  const w = 10 * H, a = { start: 0, end: w }, b = { start: 200 * H, end: 200 * H + w };
+  const p = views.zoomPath(a, b);
+  let last = -Infinity;
+  for (let i = 1; i < 20; i++) {
+    const r = p.at(i / 20), c = (r.start + r.end) / 2;
+    assert.ok(c > last, "centre moves forward");
+    last = c;
+  }
+  const mid = p.at(0.5);
+  assert.ok(mid.end - mid.start > 2 * w, "zoomed out in the middle");
+  close((mid.start + mid.end) / 2, 105 * H, 1e-6 * H, "symmetric path passes the midpoint");
+});
+
+test("views: extreme ranges (minutes to millennia) stay finite", () => {
+  const Y = 365.25 * time.DAY;
+  const a = { start: 0, end: 60000 }, b = { start: -3000 * Y, end: 2000 * Y };
+  for (const [x, y] of [[a, b], [b, a], [a, { start: 5000 * Y, end: 5000 * Y + 60000 }]]) {
+    const p = views.zoomPath(x, y);
+    assert.ok(isFinite(p.S) && p.S > 0);
+    for (let i = 0; i <= 10; i++) {
+      const r = p.at(i / 10);
+      assert.ok(isFinite(r.start) && isFinite(r.end) && r.end > r.start, JSON.stringify(r));
+    }
+  }
+  assert.equal(views.duration(0), 500);
+  assert.equal(views.duration(100), 750);
+});
+
+test("views: range text is compact and drops the clock for long ranges", () => {
+  const t = Date.UTC(1962, 9, 14, 6, 30);
+  assert.equal(views.rangeText(t, t + 10 * time.DAY), "14 – 24 Oct 1962");
+  assert.equal(views.rangeText(t, t + 30 * time.DAY), "14 Oct – 13 Nov 1962");
+  assert.equal(views.rangeText(t, Date.UTC(1963, 1, 2)), "14 Oct 1962 – 2 Feb 1963");
+  assert.equal(views.rangeText(t, t + 3 * H), "14 Oct 1962 06:30 – 09:30");
+  assert.equal(views.rangeText(Date.UTC(1962, 9, 14), Date.UTC(1962, 9, 15, 12)), "14 Oct 1962 00:00 – 15 Oct 1962 12:00");
+  assert.equal(views.rangeText(Date.UTC(-500, 0, 1), Date.UTC(-300, 0, 1)), "1 Jan -500 – 1 Jan -300");
+});
+
+// ---- minimap ------------------------------------------------------------------------------------
+test("minimap: domain covers events, phases, spans and saved views, padded", () => {
+  const doc = model.createDocument();
+  assert.equal(minimap.domain(doc), null, "empty document");
+  model.addEvent(doc, { rowId: doc.rows[0].id, start: 10 * H, end: 20 * H });
+  let d = minimap.domain(doc);
+  close(d.start, 10 * H - 0.3 * H, 1);
+  close(d.end, 20 * H + 0.3 * H, 1);
+  model.addView(doc, { start: 0, end: 40 * H });
+  d = minimap.domain(doc);
+  assert.ok(d.start < 0 && d.end > 40 * H);
+  const one = model.createDocument();
+  model.addPhase(one, { time: 5 * H });
+  d = minimap.domain(one);
+  assert.ok(d.end - d.start > 2 * time.DAY, "a single moment still gets a range");
+});
+
+test("minimap: x <-> time mapping and frame hit testing", () => {
+  const sc = minimap.scale({ start: 100, end: 1100 }, 500);   // 2 ms per px
+  assert.equal(sc.msPerPx, 2);
+  assert.equal(sc.xOf(100), 0);
+  assert.equal(sc.xOf(1100), 500);
+  assert.equal(sc.tOf(250), 600);
+  for (const x of [0, 37.5, 499]) close(sc.xOf(sc.tOf(x)), x, 1e-9);
+  // frame from 100 to 200 px
+  assert.equal(minimap.hitFrame(100, 200, 50), "out");
+  assert.equal(minimap.hitFrame(100, 200, 97), "l", "a little outside the left edge");
+  assert.equal(minimap.hitFrame(100, 200, 102), "l");
+  assert.equal(minimap.hitFrame(100, 200, 150), "move");
+  assert.equal(minimap.hitFrame(100, 200, 199), "r");
+  assert.equal(minimap.hitFrame(100, 200, 204), "r");
+  assert.equal(minimap.hitFrame(100, 200, 260), "out");
+  // a very narrow frame can still be moved in the middle
+  assert.equal(minimap.hitFrame(100, 106, 103), "move");
+});
+
+test("minimap: one band per row, at least 1 px high", () => {
+  const b = minimap.bands(3, 15, 39);
+  assert.deepEqual(b.map((x) => x.y), [15, 23, 31]);
+  assert.ok(b.every((x) => x.h === 8));
+  assert.ok(minimap.bands(200, 15, 39).every((x) => x.h === 1));
+  assert.deepEqual(minimap.bands(0, 0, 10), []);
+});
+
+test("presentation: scale makes every screen look like (at least) 1280x720", () => {
+  assert.equal(present.scaleFor(1024, 768), 1);
+  assert.equal(present.scaleFor(1280, 720), 1);
+  assert.equal(present.scaleFor(1920, 1080), 1.5);
+  assert.equal(present.scaleFor(1920, 1200), 1.5);
+  assert.equal(present.scaleFor(2560, 1440), 2);
+  assert.equal(present.scaleFor(3840, 2160), 3);
+  assert.equal(present.scaleFor(3440, 1440), 2, "ultra-wide: limited by the height");
+  assert.equal(present.scaleFor(7680, 4320), 3, "capped");
+});
+
+test("minimap: density counts events per pixel column, moments 2 px wide", () => {
+  const sc = minimap.scale({ start: 0, end: 100 }, 100);   // 1 ms per px
+  const d = minimap.density([{ start: 10, end: 20 }, { start: 15, end: 30 }, { start: 50, end: null }, { start: -50, end: 5 }], sc, 100);
+  assert.equal(d.length, 100);
+  assert.equal(d[12], 1);
+  assert.equal(d[17], 2);
+  assert.equal(d[25], 1);
+  assert.equal(d[49], 1); assert.equal(d[50], 1); assert.equal(d[51], 0);
+  assert.equal(d[0], 1, "clipped at the left edge");
+  assert.equal(d[99], 0);
+});
+
+test("minimap: crowded view markers are spread apart, in order, near their places", () => {
+  const sp = minimap.spread;
+  assert.deepEqual(sp([10, 100, 200], 16, 0, 300), [10, 100, 200], "room: unchanged");
+  const a = sp([100, 100, 102], 16, 0, 300);
+  assert.ok(a[1] - a[0] >= 16 - 1e-9 && a[2] - a[1] >= 16 - 1e-9, String(a));
+  assert.ok(Math.abs((a[0] + a[1] + a[2]) / 3 - (100 + 100 + 102) / 3) < 1e-9, "centred on the mean");
+  const b = sp([295, 290], 16, 8, 292);   // at the right edge, out of order
+  assert.ok(b[1] < b[0] && b[0] <= 292 && b[0] - b[1] >= 16 - 1e-9, String(b));
+  const c = sp([5, 6, 7, 8], 10, 8, 500);
+  assert.equal(c[0], 8, "kept inside");
+  assert.deepEqual(c.map((x) => x - 8), [0, 10, 20, 30]);
+  assert.deepEqual(sp([], 10, 0, 10), []);
 });

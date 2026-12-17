@@ -32,7 +32,7 @@
   function str(v, fallback) { return v == null ? (fallback || "") : String(v); }
 
   function createDocument() {
-    var doc = { version: VERSION, title: "Untitled timeline", rows: [], events: [], phases: [], spans: [], links: [], view: null };
+    var doc = { version: VERSION, title: "Untitled timeline", rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null };
     addRow(doc, { name: "Row 1" });
     return doc;
   }
@@ -112,7 +112,7 @@
     return ln;
   }
 
-  var LISTS = { row: "rows", event: "events", phase: "phases", span: "spans", link: "links" };
+  var LISTS = { row: "rows", event: "events", phase: "phases", span: "spans", link: "links", view: "views" };
 
   function find(doc, id) {
     for (var kind in LISTS) {
@@ -132,6 +132,11 @@
     if (f.kind === "event" || f.kind === "span") normalizeRange(it);
     if (f.kind === "span" && it.end == null) it.end = it.start;
     if (f.kind === "span") it.opacity = Math.max(0, Math.min(1, +it.opacity || 0));
+    if (f.kind === "view") {
+      normalizeRange(it);
+      if (!(it.end > it.start)) it.end = it.start + 60000;
+      it.scroll = Math.max(0, Math.round(+it.scroll || 0));
+    }
     return it;
   }
 
@@ -145,6 +150,32 @@
     Object.keys(LISTS).forEach(function (k) {
       doc[LISTS[k]] = doc[LISTS[k]].filter(function (it) { return !del[it.id]; });
     });
+  }
+
+  /** Saved view ("jump point" / presentation slide): a time range plus vertical scroll offset. */
+  function addView(doc, props) {
+    props = props || {};
+    if (!(props.end > props.start)) throw new Error("addView needs start < end");
+    var v = {
+      id: props.id || newId("v"),
+      name: str(props.name, "View " + (doc.views.length + 1)),
+      start: props.start,
+      end: props.end,
+      scroll: Math.max(0, Math.round(+props.scroll || 0))
+    };
+    if (props.index != null && props.index >= 0 && props.index < doc.views.length) doc.views.splice(props.index, 0, v);
+    else doc.views.push(v);
+    return v;
+  }
+
+  function moveView(doc, viewId, delta) { moveIn(doc.views, viewId, delta); }
+
+  function moveIn(list, id, delta) {
+    var i = list.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return;
+    var j = Math.max(0, Math.min(list.length - 1, i + delta));
+    if (i === j) return;
+    list.splice(j, 0, list.splice(i, 1)[0]);
   }
 
   function moveRow(doc, rowId, delta) {
@@ -202,6 +233,7 @@
         return { id: s.id, label: s.label, start: t2s(s.start), end: t2s(s.end), color: s.color, opacity: s.opacity };
       }),
       links: doc.links.map(function (l) { return { id: l.id, from: l.from, to: l.to, label: l.label, color: l.color }; }),
+      views: (doc.views || []).map(function (v) { return { id: v.id, name: v.name, start: t2s(v.start), end: t2s(v.end), scroll: v.scroll }; }),
       view: doc.view && isFinite(doc.view.start) && isFinite(doc.view.end) ? { start: t2s(doc.view.start), end: t2s(doc.view.end) } : null
     };
     return JSON.stringify(out, null, 2);
@@ -217,7 +249,7 @@
     if (raw.version && raw.version > VERSION) {
       throw new Error("This timeline was saved by a newer version of the app.");
     }
-    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], events: [], phases: [], spans: [], links: [], view: null };
+    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null };
     var seen = {};
     function id(v, prefix) {
       v = v == null ? "" : String(v);
@@ -247,6 +279,10 @@
     (raw.links || []).forEach(function (l) {
       if (l) addLink(doc, l.from, l.to, { id: id(l.id, "l"), label: l.label, color: l.color });
     });
+    (raw.views || []).forEach(function (v) {
+      var a = v && s2t(v.start), b = v && s2t(v.end);
+      if (a != null && b != null && b > a) addView(doc, { id: id(v.id, "v"), name: v.name, start: a, end: b, scroll: v.scroll });
+    });
     if (raw.view) {
       var vs = s2t(raw.view.start), ve = s2t(raw.view.end);
       if (vs != null && ve != null && ve > vs) doc.view = { start: vs, end: ve };
@@ -258,6 +294,6 @@
     PALETTE: PALETTE, newId: newId, normalizeColor: color,
     createDocument: createDocument, addRow: addRow, addEvent: addEvent, addPhase: addPhase,
     addSpan: addSpan, addLink: addLink, find: find, update: update, remove: remove,
-    moveRow: moveRow, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON
+    moveRow: moveRow, addView: addView, moveView: moveView, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON
   };
 })();

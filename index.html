@@ -25,6 +25,13 @@
         <div id="rowHeaders" class="row-headers"></div>
         <svg id="body" class="tl-svg tl-body" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>
+      <div id="minimap" class="minimap" hidden>
+        <div class="mm-corner"></div>
+        <div id="mmStrip" class="mm-strip" data-tip="Overview: click to go there, drag the frame to pan, drag its edges to zoom" data-key="M">
+          <canvas id="mmCanvas" class="mm-canvas"></canvas>
+          <div id="mmMarks" class="mm-marks"></div>
+        </div>
+      </div>
     </section>
     <aside id="inspector" class="inspector" aria-label="Inspector"></aside>
   </main>
@@ -32,6 +39,7 @@
 
 <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="presPill" class="pres-pill" aria-live="polite" hidden></div>
 <div id="printArea" class="print-area"></div>
 
 <script src="js/core/time.js"></script>
@@ -49,6 +57,9 @@
 <script src="js/ui/inspector.js"></script>
 <script src="js/ui/toolbar.js"></script>
 <script src="js/ui/interact.js"></script>
+<script src="js/ui/views.js"></script>
+<script src="js/ui/minimap.js"></script>
+<script src="js/ui/present.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

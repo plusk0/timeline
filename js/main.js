@@ -29,7 +29,10 @@
     renaming: null,     // row id being renamed inline
     lay: null,
     dragLayout: null,   // set by interact.js during an event drag (see TL.layout.compute opts.drag)
-    inspectorOpen: localStorage.getItem('timeline.inspector') !== 'closed'
+    inspectorOpen: localStorage.getItem('timeline.inspector') !== 'closed',
+    activeViewId: null, // saved view last jumped to / saved (see views.js)
+    presenting: false,  // presentation mode (see present.js): read-only, no chrome
+    uiScale: 1          // CSS zoom of the timeline while presenting; pointer px / uiScale = layout px
   };
 
   // ---- view ------------------------------------------------------------------------------------
@@ -76,6 +79,12 @@
     var today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     app.showRange(today - 2 * T.DAY, today + 12 * T.DAY);
   }
+  /** Show exactly the time range [start, end] across the current body width. */
+  app.showExact = function (start, end) {
+    app.measure();
+    app.setView(start, (end - start) / app.view.width);
+  };
+  app.measure = function () { app.view.width = bodyWidth(); };
   app.visibleRange = function () {
     return { start: Math.round(app.view.start), end: Math.round(app.view.start + app.view.width * app.view.msPerPx) };
   };
@@ -136,11 +145,12 @@
     var vh = els.scroller.clientHeight, st = els.scroller.scrollTop;
     clipY = { top: st - vh, bottom: st + 2 * vh };
     var single = app.sel.size === 1 ? app.sel.values().next().value : null;
+    var pres = app.presenting;
     var ctx = {
-      doc: doc, lay: lay, view: view, height: bodyH, sel: app.sel, live: true, clipY: clipY,
-      emptyTip: doc.events.length ? null : (doc.rows.length ? 'Double-click a row to add an event' : 'Double-click to add a row and an event'),
-      linkFrom: app.linkFrom, ghost: app.ghost,
-      handleFor: single && lay.boxes[single] && !app.tool ? single : null
+      doc: doc, lay: lay, view: view, height: bodyH, sel: pres ? new Set() : app.sel, live: true, clipY: clipY,
+      emptyTip: doc.events.length || pres ? null : (doc.rows.length ? 'Double-click a row to add an event' : 'Double-click to add a row and an event'),
+      linkFrom: pres ? null : app.linkFrom, ghost: pres ? null : app.ghost,
+      handleFor: single && lay.boxes[single] && !app.tool && !pres ? single : null
     };
     els.body.setAttribute('width', view.width);
     els.body.setAttribute('height', bodyH);
@@ -151,6 +161,7 @@
     els.axis.innerHTML = TL.render.axis(ctx);
     els.body.classList.toggle('tool-link', app.tool === 'link');
     renderHeaders(lay);
+    TL.minimap.update();
     TL.toolbar.update();
     TL.inspector.update(inspectorDirty);
     inspectorDirty = false;
@@ -167,7 +178,7 @@
     }
     var esc = TL.render.esc, I = TL.icons.get, n = lay.rows.length;
     els.headers.innerHTML = lay.rows.map(function (r, i) {
-      var row = r.row, sel = app.sel.has(row.id);
+      var row = r.row, sel = app.sel.has(row.id) && !app.presenting;
       return '<div class="rh' + (i % 2 ? ' alt' : '') + (sel ? ' sel' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px">' +
         '<label class="rh-chip" style="background:' + row.color + '" data-tip="Row colour">' +
         '<input type="color" value="' + row.color + '" tabindex="-1" style="opacity:0;width:0;height:0;border:0;padding:0;position:absolute"></label>' +
@@ -206,8 +217,12 @@
   }
 
   function loadDoc(doc, opts) {
+    TL.present.stop(true);  // a running presentation or jump belongs to the old document
+    TL.views.reset();
     app.store.replace(doc);
     app.sel = new Set(); app.linkFrom = null; app.tool = null;
+    TL.minimap.docChanged();
+    TL.views.docChanged();
     app.view.width = bodyWidth();
     if (doc.view && doc.view.end > doc.view.start) {
       app.setView(doc.view.start, (doc.view.end - doc.view.start) / app.view.width);
@@ -365,6 +380,12 @@
     els.inspector.hidden = !app.inspectorOpen;
     app.invalidate(true);
   };
+  cmd.captureView = function () { cancelTool(); TL.views.capture(); };
+  cmd.toggleViews = function (e, anchor) { TL.views.toggle(anchor); };
+  cmd.jumpView = function (i) { return TL.views.jumpTo(i); };
+  /** Presentation from the first saved view; fromCurrent: from the active view / what is shown. */
+  cmd.present = function (fromCurrent) { cancelTool(); TL.present.start(!!fromCurrent); };
+  cmd.toggleMinimap = function () { TL.minimap.toggle(); };
   cmd.setSnap = function (v) {
     app.snapSetting = v;
     localStorage.setItem('timeline.snap', v);
@@ -437,6 +458,8 @@
   // ---- wiring -----------------------------------------------------------------------------------
   app.store.on('change', function () {
     if (pruneSelection()) inspectorDirty = true;
+    TL.minimap.docChanged();
+    TL.views.docChanged();
     updateTitle();
     scheduleAutosave();
     app.invalidate();
@@ -468,6 +491,9 @@
   els.inspector.hidden = !app.inspectorOpen;
   TL.toolbar.build(document.getElementById('toolbar'), els.corner);
   TL.interact.init(app);
+  TL.views.init(app);
+  TL.minimap.init(app);
+  TL.present.init(app);
   app.view.width = bodyWidth();
   defaultView();
   updateTitle();

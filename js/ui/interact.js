@@ -16,8 +16,8 @@
     return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
   }
   function local(e, svg) {
-    var r = svg.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    var r = svg.getBoundingClientRect(), k = app.uiScale || 1;   // CSS zoom while presenting
+    return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k };
   }
   function hitInfo(e) {
     var g = e.target.closest ? e.target.closest('[data-id]') : null;
@@ -135,7 +135,18 @@
   function stopAutoScroll() { if (scrollFrame) { cancelAnimationFrame(scrollFrame); scrollFrame = 0; } }
 
   // ---- body -------------------------------------------------------------------------------------
+  /** Manual navigation: stop a running jump animation, release the presentation's locked view. */
+  function userNav() { TL.views.stop(); TL.present.unlock(); }
+
+  /** Presenting: read-only. Drag pans, a plain click goes to the next saved view. */
+  function presentDown(e, svg) {
+    if (e.button !== 0 && e.button !== 1) return;
+    e.preventDefault();
+    startPan(e, svg, function (cancelled, moved) { if (!moved && !cancelled && e.button === 0) TL.views.next(); });
+  }
+
   function onBodyDown(e) {
+    if (app.presenting) { presentDown(e, els.body); return; }
     if (e.button === 1) { e.preventDefault(); startPan(e, els.body); return; }
     if (e.button !== 0) return;
     var p = local(e, els.body);
@@ -183,12 +194,13 @@
     var v0 = app.view.start, s0 = els.scroller.scrollTop, cx0 = e.clientX, cy0 = e.clientY;
     startDrag(e, svg, {
       gesture: false,
+      onBegin: userNav,
       move: function () {
         // screen deltas: body-local y would shift with the scrolling it causes
-        var c = drag.last;
+        var c = drag.last, k = app.uiScale || 1;
         els.body.classList.add('panning');
-        app.view.start = v0 - (c.clientX - cx0) * app.view.msPerPx;
-        if (svg === els.body) els.scroller.scrollTop = s0 - (c.clientY - cy0);
+        app.view.start = v0 - (c.clientX - cx0) / k * app.view.msPerPx;
+        if (svg === els.body) els.scroller.scrollTop = s0 - (c.clientY - cy0) / k;
       },
       onEnd: onEnd
     });
@@ -303,6 +315,7 @@
 
   // ---- axis (marker band) -----------------------------------------------------------------------
   function onAxisDown(e) {
+    if (app.presenting) { presentDown(e, els.axis); return; }
     if (e.button === 1) { e.preventDefault(); startPan(e, els.axis); return; }
     if (e.button !== 0) return;
     var info = hitInfo(e);
@@ -316,6 +329,7 @@
     var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     var dX = e.deltaX * unit, dY = e.deltaY * unit;
     var overAxis = els.axisWrap.contains(e.target);
+    if (e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(dX) > Math.abs(dY) || overAxis) userNav();
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
       var x = local(e, els.body).x;
@@ -325,7 +339,7 @@
     if (e.shiftKey || Math.abs(dX) > Math.abs(dY) || overAxis) {
       e.preventDefault();
       var d = e.shiftKey ? (dX || dY) : (Math.abs(dX) > Math.abs(dY) ? dX : dY);
-      app.view.start += d * app.view.msPerPx;
+      app.view.start += d / (app.uiScale || 1) * app.view.msPerPx;
       app.invalidate();
     }
     // otherwise: native vertical scrolling of the rows
@@ -333,6 +347,7 @@
 
   // ---- row headers ------------------------------------------------------------------------------
   function onHeaderDown(e) {
+    if (app.presenting) return;
     var rh = e.target.closest('.rh');
     if (!rh || e.button !== 0) return;
     var id = rh.getAttribute('data-row');
@@ -377,6 +392,7 @@
     });
   }
   function onHeaderClick(e) {
+    if (app.presenting) return;
     var act = e.target.closest('button[data-act]');
     if (!act) return;
     var id = act.closest('.rh').getAttribute('data-row');
@@ -393,8 +409,16 @@
 
   // ---- keyboard ---------------------------------------------------------------------------------
   function onKey(e) {
-    if (TL.ui.modalOpen) return;
     var ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), cmd = app.cmd;
+    // F5 never reloads the page (a clicker's "start" button sends it); it presents (Shift+F5: from
+    // the current view) unless a dialog is open or a drag is running. Ctrl+F5 still reloads.
+    if (e.key === 'F5' && !ctrl && !app.presenting) {
+      e.preventDefault();
+      if (!TL.ui.modalOpen && !drag) cmd.present(e.shiftKey);
+      return;
+    }
+    if (TL.ui.modalOpen) return;
+    if (app.presenting) { TL.present.onKey(e); return; }
     if (drag && e.key === 'Escape') { e.preventDefault(); finish(true); return; }
     if (e.key === 'Alt' && drag) { e.preventDefault(); return; }
     if (ctrl && k === 's') { e.preventDefault(); if (document.activeElement && isField(document.activeElement)) document.activeElement.blur(); e.shiftKey ? cmd.saveAs() : cmd.save(); return; }
@@ -419,6 +443,9 @@
     if (k === 'l') { cmd.toggleLinkTool(); return; }
     if (k === 'f') { cmd.fit(); return; }
     if (k === 'i') { cmd.toggleInspector(); return; }
+    if (k === 'v') { cmd.captureView(); return; }
+    if (k === 'm') { cmd.toggleMinimap(); return; }
+    if (/^[1-9]$/.test(e.key) && !e.shiftKey) { if (!drag) cmd.jumpView(+e.key - 1); return; }
     if (e.key === '+' || e.key === '=') { cmd.zoomIn(); return; }
     if (e.key === '-' || e.key === '_') { cmd.zoomOut(); return; }
   }

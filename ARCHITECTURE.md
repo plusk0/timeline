@@ -39,6 +39,8 @@ doc = {
   phases: [{ id, label, time, color, dash }],          // vertical phase lines. dash: true/false
   spans:  [{ id, label, start, end, color, opacity }], // shaded background spans across all rows (0..1)
   links:  [{ id, from, to, label, color }],            // dependency arrow from event id -> event id
+  views:  [{ id, name, start, end, scroll }],          // saved views / presentation stops, in order
+                                                       // (time range in ms + vertical scroll in px)
   view:   { start, end } | null                        // last visible time range (ms), saved with file
 }
 ```
@@ -68,10 +70,11 @@ IDs are strings like `"e_k3j2h1"`, unique within a document.
 | `addRow(doc, props?)` → row | Appends; picks next palette color. |
 | `addEvent(doc, props)` → event | Requires `rowId`, `start`. Normalises `end < start` by swapping. |
 | `addPhase(doc, props)`, `addSpan(doc, props)`, `addLink(doc, from, to, props?)` | `addLink` returns null for self-links or duplicates. |
-| `find(doc, id)` → `{ kind, item }` or null | `kind` in `row,event,phase,span,link`. |
+| `addView(doc, { name, start, end, scroll, index? })` → view | Saved view / presentation stop. Throws unless `end > start`. `index` inserts at a position. Not counted in `extent()`. |
+| `find(doc, id)` → `{ kind, item }` or null | `kind` in `row,event,phase,span,link,view`. |
 | `update(doc, id, patch)` | Shallow-assigns patch, re-normalises events/spans (`end >= start`). |
 | `remove(doc, ids)` | Removes items, cascading: row → its events → their links. |
-| `moveRow(doc, rowId, delta)` | Reorder. |
+| `moveRow(doc, rowId, delta)`, `moveView(doc, viewId, delta)` | Reorder. |
 | `duplicate(doc, ids)` → new ids | Copies events/phases/spans (offset none). |
 | `extent(doc)` → `{start, end} \| null` | Min/max over events, phases, spans. |
 | `PALETTE` | 10 well-distinguishable colors (`#rrggbb`). |
@@ -142,3 +145,33 @@ Notes on the UI internals other modules rely on:
 - The live body only draws rows within one screen above/below the visible part (`ctx.clipY`); exports
   draw everything. SVG x coordinates are clamped (`TL.layout.clampX`) so very long items stay drawable
   at deep zoom.
+- Saved views, presentation and minimap (`js/ui/views.js`, `present.js`, `minimap.js`, loaded after
+  `interact.js`):
+  - `TL.views`: capture (`V`, inserted after the active view, named after its range, e.g.
+    "14 – 24 Oct 1962"; "Update" renames it along while the name is still that range text), jump (`1`–`9`, list, minimap markers),
+    list popover (rename, reorder by drag or up/down, update to the current view, delete; all via
+    `store.change`; outside clicks close it, except on the overview strip). `app.activeViewId` (UI
+    state) is the view last jumped to or saved; prev/next start from it (from its old position when
+    it was deleted). Jumping never touches the document (no dirty flag, no undo entry). Jumps animate along `TL.views.zoomPath(a, b)` (van Wijk & Nuij smooth zoom/pan in
+    1-D: a pure zoom is log-linear, long pans zoom out on the way), 500–750 ms ease-in-out, vertical
+    scroll interpolated; instant with `prefers-reduced-motion`. `app.showExact(start, end)` shows a
+    time range exactly across the current body width.
+  - `TL.present`: `F5` (from the first view), `Shift+F5` (from the current view), Esc ends. F5 never
+    reloads the page. Next: PageDown, →, ↓, Space, Enter, N, click; previous: PageUp, ←, ↑,
+    Backspace, P; Home/End, `1`–`9`; `B` or `.` black screen (any key returns); `M` overview.
+    Toasts are hidden and the pointer hides after 2.6 s without movement. Opening another document
+    ends the presentation.
+    `app.presenting` makes the live render drop selection, link handles and hints, and makes
+    `interact.js` read-only (drag pans, click = next view, wheel zooms; keys go to `TL.present.onKey`).
+    Full screen via `requestFullscreen`, falling back to hiding the chrome only. The timeline is
+    scaled with CSS `zoom` (`app.uiScale = scaleFor(w, h)`: min(w/1280, h/720) within 1–3), so every
+    16:9 screen shows the 1280×720 layout, enlarged; pointer coordinates are divided by it. The
+    indicator pill is scaled by 0.8 × that. The shown range is locked and re-applied when the screen size changes, until the user
+    pans/zooms.
+  - `TL.minimap`: canvas strip in the third grid row of `.timeline`. The document layer is drawn to
+    an offscreen canvas only when the doc or size changes (`docChanged()`); each render only blits
+    it and draws the viewport frame. Shown state in localStorage (`timeline.minimap`) for the
+    editor; separately toggled (default hidden) while presenting. Rows become colour bands when
+    each gets at least 4 px; otherwise the strip draws a neutral density chart (events running per
+    pixel column, square-root scale). View markers are spread apart when they would overlap. Pure
+    helpers `domain`, `scale`, `hitFrame`, `bands`, `density`, `spread` are unit-tested.

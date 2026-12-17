@@ -107,6 +107,7 @@
   function closeMenu() {
     if (openMenu) { openMenu._cleanup && openMenu._cleanup(); openMenu.remove(); openMenu = null; }
   }
+  ui.closeMenu = closeMenu;
 
   // ---- modal ---------------------------------------------------------------------------------
   /** modal({title, sub, body: Element, buttons: [{label, primary, danger, value}]}) → Promise<value|null> */
