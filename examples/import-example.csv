@@ -1,0 +1,7 @@
+Prozess;Ereignis;Beginn;Ende;Farbe;Notizen
+Lagezentrum;Erstmeldung;03.03.2026 06:40;;;Eingang über Leitstelle
+Lagezentrum;Lagebesprechung;03.03.2026 08:00;03.03.2026 09:30;;
+Krisenstab;Krisenstab einberufen;03.03.2026 09:45;;#aa3377;
+Krisenstab;Sitzung Krisenstab;03.03.2026 10:00;03.03.2026 12:15;;Entscheidung über Evakuierung
+Kommunikation;Pressemitteilung;03.03.2026 12:30;;;
+Kommunikation;Pressekonferenz;03.03.2026 15:00;03.03.2026 15:45;;

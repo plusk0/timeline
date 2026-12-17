@@ -1,0 +1,46 @@
+/* Inline SVG icon set. 24x24 grid, 1.75 stroke, round caps/joins, currentColor. */
+(function () {
+  var TL = window.TL = window.TL || {};
+
+  var P = {
+    newDoc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
+    open: '<path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1.5"/><path d="M3.2 10.5A1.5 1.5 0 0 1 4.7 9h15.1a1.5 1.5 0 0 1 1.45 1.9l-1.9 7.1A2 2 0 0 1 17.4 19.5H5a2 2 0 0 1-2-2z"/>',
+    save: '<path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7.5 3v4.5h7V3"/><path d="M7 21v-6.5h10V21"/>',
+    saveAs: '<path d="M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l3 3v4.5"/><path d="M7.5 3v4.5h7V3"/><path d="M7 21v-6.5h5"/><path d="M15 21v-2.2l4.6-4.6a1.5 1.5 0 0 1 2.2 2.2L17.2 21z"/>',
+    undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+    importFile: '<path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/>',
+    exportFile: '<path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/>',
+    addRow: '<path d="M3 6h18M3 12h11M3 18h8"/><path d="M18 14v7M14.5 17.5h7"/>',
+    event: '<rect x="2.5" y="8.5" width="13" height="7" rx="1.5"/><path d="M19.5 9v6M16.5 12h6"/>',
+    moment: '<path d="M12 3.5l7.5 8.5-7.5 8.5L4.5 12z"/>',
+    phase: '<path d="M8 3v18"/><path d="M8 4.5h9l-2 3 2 3H8"/>',
+    span: '<rect x="6" y="3.5" width="12" height="17" rx="1" fill="currentColor" fill-opacity=".16" stroke="none"/><path d="M6 3.5v17M18 3.5v17"/>',
+    link: '<rect x="2.5" y="4" width="8" height="5" rx="1.2"/><rect x="13.5" y="15" width="8" height="5" rx="1.2"/><path d="M6.5 9v3.5a3 3 0 0 0 3 3h3"/><path d="M10.5 13l2.5 2.5-2.5 2.5"/>',
+    zoomIn: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M10.5 7.5v6M7.5 10.5h6"/>',
+    zoomOut: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M7.5 10.5h6"/>',
+    fit: '<path d="M4 9V5h4M16 4h4v5M20 15v4h-4M8 20H4v-5"/><path d="M8 12h8M10 10l-2 2 2 2M14 10l2 2-2 2"/>',
+    magnet: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0z"/><path d="M5 8h4M15 8h4"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+    trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    duplicate: '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+    up: '<path d="M6 15l6-6 6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    swap: '<path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
+    vector: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M10 12l-2 2.5 2 2.5M14 12l2 2.5-2 2.5"/>',
+    print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+    restore: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'
+  };
+
+  /** Returns an inline <svg> string for icon `name`. */
+  function icon(name, size) {
+    size = size || 18;
+    return '<svg class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      (P[name] || '') + '</svg>';
+  }
+
+  TL.icons = { get: icon, paths: P };
+})();

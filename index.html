@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/print.css" media="print">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="doc-title">
+      <span id="dirtyDot" class="dirty-dot" title="Unsaved changes"></span>
+      <input id="titleInput" class="title-input" type="text" spellcheck="false" aria-label="Timeline title" title="Timeline title">
+    </div>
+    <nav id="toolbar" class="toolbar" aria-label="Toolbar"></nav>
+  </header>
+
+  <main id="workspace">
+    <section id="timeline" class="timeline" aria-label="Timeline">
+      <div id="corner" class="corner"></div>
+      <div id="axisWrap" class="axis-wrap"><svg id="axis" class="tl-svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+      <div id="scroller" class="scroller">
+        <div id="rowHeaders" class="row-headers"></div>
+        <svg id="body" class="tl-svg tl-body" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </section>
+    <aside id="inspector" class="inspector" aria-label="Inspector"></aside>
+  </main>
+</div>
+
+<div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="printArea" class="print-area"></div>
+
+<script src="js/core/time.js"></script>
+<script src="js/core/model.js"></script>
+<script src="js/core/store.js"></script>
+<script src="js/core/xlsx.js"></script>
+<script src="js/core/importer.js"></script>
+<script src="js/core/fileio.js"></script>
+
+<script src="js/ui/icons.js"></script>
+<script src="js/ui/layout.js"></script>
+<script src="js/ui/render.js"></script>
+<script src="js/ui/dialogs.js"></script>
+<script src="js/ui/export.js"></script>
+<script src="js/ui/inspector.js"></script>
+<script src="js/ui/toolbar.js"></script>
+<script src="js/ui/interact.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

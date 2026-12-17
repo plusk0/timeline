@@ -1,0 +1,6 @@
+/* Print → PDF: only the exported timeline SVG (placed into #printArea by export.js), landscape. */
+@page { size: landscape; margin: 10mm; }
+html, body { height: auto !important; overflow: visible !important; background: #fff; }
+#app, #tooltip, #toasts, .backdrop, .menu { display: none !important; }
+.print-area { display: block !important; }
+.print-area svg { display: block; width: 100%; height: auto; max-height: 186mm; } /* one landscape page (A4/Letter) */

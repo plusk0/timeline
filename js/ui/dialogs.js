@@ -1,0 +1,240 @@
+/* TL.ui — small UI primitives: tooltips, toasts, popup menus, modal dialogs, import dialog. */
+(function () {
+  var TL = window.TL = window.TL || {};
+  var ui = TL.ui = TL.ui || {};
+  var esc = function (s) { return TL.render.esc(s); };
+
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+  ui.el = el;
+
+  // ---- tooltips: any element with data-tip="Text" (and optional data-key="Ctrl+S") --------------
+  var tipEl, tipTimer, tipTarget;
+  function showTip(target) {
+    tipEl = tipEl || document.getElementById('tooltip');
+    var key = target.getAttribute('data-key');
+    tipEl.innerHTML = esc(target.getAttribute('data-tip')) + (key ? '<kbd>' + esc(key) + '</kbd>' : '');
+    tipEl.hidden = false;
+    var r = target.getBoundingClientRect(), tr = tipEl.getBoundingClientRect();
+    var x = r.left + r.width / 2 - tr.width / 2;
+    x = Math.max(6, Math.min(window.innerWidth - tr.width - 6, x));
+    var y = r.bottom + 6;
+    if (y + tr.height > window.innerHeight - 6) y = r.top - tr.height - 6;
+    tipEl.style.left = x + 'px';
+    tipEl.style.top = y + 'px';
+  }
+  function hideTip() {
+    clearTimeout(tipTimer); tipTarget = null;
+    if (tipEl) tipEl.hidden = true;
+  }
+  document.addEventListener('pointerover', function (e) {
+    var t = e.target.closest && e.target.closest('[data-tip]');
+    if (t === tipTarget) return;
+    hideTip();
+    if (!t) return;
+    tipTarget = t;
+    tipTimer = setTimeout(function () { if (tipTarget === t && document.contains(t)) showTip(t); }, 450);
+  });
+  document.addEventListener('pointerdown', hideTip, true);
+  document.addEventListener('keydown', hideTip, true);
+  ui.hideTip = hideTip;
+
+  // ---- toasts --------------------------------------------------------------------------------
+  /** toast(text, {actions: [{label, onClick, quiet}], timeout}) → {close} */
+  ui.toast = function (text, opts) {
+    opts = opts || {};
+    var box = document.getElementById('toasts');
+    var t = el('div', 'toast');
+    t.appendChild(el('span', null, esc(text)));
+    if (opts.title) t.title = opts.title;
+    var closed = false;
+    function close() { if (!closed) { closed = true; t.remove(); } }
+    (opts.actions || []).forEach(function (a) {
+      var b = el('button', a.quiet ? 'quiet' : '', esc(a.label));
+      b.onclick = function () { close(); a.onClick && a.onClick(); };
+      t.appendChild(b);
+    });
+    box.appendChild(t);
+    var timeout = opts.timeout === undefined ? 3200 : opts.timeout;
+    if (timeout) setTimeout(close, timeout);
+    return { close: close };
+  };
+
+  // ---- popup menu ----------------------------------------------------------------------------
+  /** menu(anchorEl, [{icon, label, key, onClick}]) */
+  ui.menu = function (anchor, items) {
+    closeMenu();
+    var m = el('div', 'menu');
+    m.setAttribute('role', 'menu');
+    items.forEach(function (it) {
+      var b = el('button', null, (it.icon ? TL.icons.get(it.icon, 16) : '') + '<span>' + esc(it.label) + '</span>' + (it.key ? '<kbd>' + esc(it.key) + '</kbd>' : ''));
+      b.setAttribute('role', 'menuitem');
+      b.onclick = function () { closeMenu(); it.onClick(); };
+      m.appendChild(b);
+    });
+    document.body.appendChild(m);
+    var r = anchor.getBoundingClientRect();
+    var x = Math.min(r.left, window.innerWidth - m.offsetWidth - 8);
+    m.style.left = x + 'px';
+    m.style.top = (r.bottom + 4) + 'px';
+    openMenu = m;
+    var first = m.querySelector('button');
+    if (first) first.focus();
+    setTimeout(function () {
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', onKey, true);
+    });
+    function outside(e) { if (!m.contains(e.target)) closeMenu(); }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor.focus(); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        var bs = Array.prototype.slice.call(m.querySelectorAll('button'));
+        var i = bs.indexOf(document.activeElement);
+        bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+        e.preventDefault();
+      }
+    }
+    m._cleanup = function () {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  };
+  var openMenu = null;
+  function closeMenu() {
+    if (openMenu) { openMenu._cleanup && openMenu._cleanup(); openMenu.remove(); openMenu = null; }
+  }
+
+  // ---- modal ---------------------------------------------------------------------------------
+  /** modal({title, sub, body: Element, buttons: [{label, primary, danger, value}]}) → Promise<value|null> */
+  ui.modal = function (o) {
+    return new Promise(function (resolve) {
+      ui.modalOpen = true;
+      var bd = el('div', 'backdrop');
+      var d = el('div', 'dialog');
+      d.setAttribute('role', 'dialog');
+      d.setAttribute('aria-modal', 'true');
+      var head = el('div', 'dialog-head', '<h2>' + esc(o.title) + '</h2>' + (o.sub ? '<span class="sub">' + esc(o.sub) + '</span>' : ''));
+      var x = el('button', 'tbtn', TL.icons.get('close', 16));
+      x.setAttribute('data-tip', 'Close'); x.setAttribute('data-key', 'Esc');
+      x.setAttribute('aria-label', 'Close');
+      head.appendChild(x);
+      d.appendChild(head);
+      if (o.body) { var b = el('div', 'dialog-body'); b.appendChild(o.body); d.appendChild(b); }
+      var foot = el('div', 'dialog-foot');
+      if (o.footLeft) { o.footLeft.classList.add('grow'); foot.appendChild(o.footLeft); } else foot.appendChild(el('span', 'grow'));
+      var primary = null;
+      (o.buttons || []).forEach(function (bt) {
+        var btn = el('button', 'btn' + (bt.primary ? ' primary' : '') + (bt.danger ? ' danger' : ''), esc(bt.label));
+        btn.onclick = function () { done(bt.value); };
+        if (bt.primary) primary = btn;
+        foot.appendChild(btn);
+      });
+      d.appendChild(foot);
+      bd.appendChild(d);
+      document.body.appendChild(bd);
+      x.onclick = function () { done(null); };
+      bd.addEventListener('pointerdown', function (e) { if (e.target === bd) done(null); });
+      function onKey(e) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+        else if (e.key === 'Enter' && primary && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); done(primary === null ? null : (o.buttons.filter(function (b) { return b.primary; })[0].value)); }
+        else e.stopPropagation(); // keep app shortcuts out while a dialog is open
+      }
+      document.addEventListener('keydown', onKey, true);
+      var prevFocus = document.activeElement;
+      setTimeout(function () { (o.focus || primary || x).focus(); });
+      function done(v) {
+        document.removeEventListener('keydown', onKey, true);
+        bd.remove();
+        ui.modalOpen = false;
+        if (prevFocus && prevFocus.focus) prevFocus.focus();
+        resolve(v == null ? null : v);
+      }
+    });
+  };
+
+  /** Yes/No confirm in the app's style. Resolves true/false. */
+  ui.confirm = function (title, text, okLabel, danger) {
+    var body = text ? el('p', null, esc(text)) : null;
+    if (body) body.style.cssText = 'margin:0 0 6px;color:#5d6a77';
+    return ui.modal({ title: title, body: body, buttons: [{ label: 'Cancel', value: false }, { label: okLabel || 'OK', primary: true, danger: !!danger, value: true }] })
+      .then(function (v) { return v === true; });
+  };
+
+  // ---- import dialog -------------------------------------------------------------------------
+  var FIELDS = [['row', 'Row'], ['label', 'Label'], ['start', 'Start'], ['end', 'End'], ['color', 'Colour'], ['notes', 'Notes']];
+
+  function colName(i) {
+    var s = ''; i++;
+    while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+    return s;
+  }
+
+  /** Shows mapping + preview for `table` (string[][]). Resolves {mapping, hasHeader} or null. */
+  ui.importDialog = function (table, fileName) {
+    var cols = table.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    var header = table[0] || [];
+    var mapping = TL.importer.guessMapping(header);
+    var hasHeader = Object.keys(mapping).some(function (k) { return mapping[k] >= 0; });
+    var root = el('div');
+    var grid = el('div', 'map-grid');
+    var selects = {};
+    FIELDS.forEach(function (f) {
+      var fd = el('div', 'field');
+      var id = 'imp_' + f[0];
+      fd.appendChild(el('label', null, esc(f[1]))).setAttribute('for', id);
+      var s = el('select');
+      s.id = id;
+      selects[f[0]] = s;
+      fd.appendChild(s);
+      grid.appendChild(fd);
+      s.onchange = function () { mapping[f[0]] = +s.value; drawPreview(); };
+    });
+    function fillSelects() {
+      FIELDS.forEach(function (f) {
+        var s = selects[f[0]], h = '<option value="-1">—</option>';
+        for (var i = 0; i < cols; i++) {
+          var name = hasHeader && header[i] ? header[i] : 'Column ' + colName(i);
+          h += '<option value="' + i + '">' + esc(name) + '</option>';
+        }
+        s.innerHTML = h;
+        s.value = String(mapping[f[0]] == null ? -1 : mapping[f[0]]);
+      });
+    }
+    var chk = el('label', 'check', '<input type="checkbox"> First row is header');
+    chk.style.marginTop = '0';
+    var cb = chk.querySelector('input');
+    cb.checked = hasHeader;
+    cb.onchange = function () { hasHeader = cb.checked; fillSelects(); drawPreview(); };
+
+    var wrap = el('div', 'preview-wrap');
+    function drawPreview() {
+      var mapped = {};
+      FIELDS.forEach(function (f) { if (mapping[f[0]] >= 0) mapped[mapping[f[0]]] = f[1]; });
+      var h = '<table class="preview"><thead><tr>';
+      for (var i = 0; i < cols; i++) h += '<th>' + esc(mapped[i] ? mapped[i] : (hasHeader && header[i] ? header[i] : colName(i))) + '</th>';
+      h += '</tr></thead><tbody>';
+      table.slice(0, 8).forEach(function (r, ri) {
+        h += '<tr' + (ri === 0 && hasHeader ? ' class="is-header"' : '') + '>';
+        for (var i = 0; i < cols; i++) h += '<td' + (mapped[i] ? ' class="mapped"' : '') + '>' + esc(r[i] == null ? '' : r[i]) + '</td>';
+        h += '</tr>';
+      });
+      wrap.innerHTML = h + '</tbody></table>';
+    }
+    fillSelects(); drawPreview();
+    root.appendChild(grid);
+    root.appendChild(wrap);
+    var rows = table.length - (hasHeader ? 1 : 0);
+    return ui.modal({
+      title: 'Import events', sub: (fileName || '') + '  ' + rows + ' rows',
+      body: root, footLeft: chk,
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Import', primary: true, value: 'ok' }]
+    }).then(function (v) {
+      if (!v) return null;
+      return { mapping: mapping, hasHeader: hasHeader };
+    });
+  };
+})();

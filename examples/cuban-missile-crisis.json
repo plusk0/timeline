@@ -1,0 +1,170 @@
+{
+  "format": "timeline-app",
+  "version": 1,
+  "title": "Cuban Missile Crisis, October 1962 (example)",
+  "rows": [
+    {
+      "id": "r_mxrn3sos2lg",
+      "name": "United States",
+      "color": "#4477aa"
+    },
+    {
+      "id": "r_mxrn3sos3wf",
+      "name": "Soviet Union",
+      "color": "#ee6677"
+    },
+    {
+      "id": "r_mxrn3sos47i",
+      "name": "Military & intelligence",
+      "color": "#228833"
+    }
+  ],
+  "events": [
+    {
+      "id": "e_mxrn3sot5dc",
+      "rowId": "r_mxrn3sos47i",
+      "label": "U-2 photographs missile sites",
+      "start": "1962-10-14 07:30",
+      "end": null,
+      "color": null,
+      "notes": "Reconnaissance flight over western Cuba."
+    },
+    {
+      "id": "e_mxrn3sot6nf",
+      "rowId": "r_mxrn3sos2lg",
+      "label": "ExComm deliberations",
+      "start": "1962-10-16 11:50",
+      "end": "1962-10-22 19:00",
+      "color": null,
+      "notes": "Kennedy briefed on 16 Oct; options from air strike to blockade."
+    },
+    {
+      "id": "e_mxrn3sot7mv",
+      "rowId": "r_mxrn3sos2lg",
+      "label": "Kennedy TV address",
+      "start": "1962-10-22 19:00",
+      "end": "1962-10-22 19:20",
+      "color": null,
+      "notes": "Announces the naval 'quarantine'."
+    },
+    {
+      "id": "e_mxrn3sot8x4",
+      "rowId": "r_mxrn3sos47i",
+      "label": "Naval quarantine in force",
+      "start": "1962-10-24 10:00",
+      "end": "1962-11-20 18:00",
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrn3sot9i1",
+      "rowId": "r_mxrn3sos3wf",
+      "label": "Khrushchev's first letter",
+      "start": "1962-10-26 18:00",
+      "end": null,
+      "color": null,
+      "notes": "Offers withdrawal against a US no-invasion pledge."
+    },
+    {
+      "id": "e_mxrn3sotain",
+      "rowId": "r_mxrn3sos3wf",
+      "label": "Second letter (Turkey missiles)",
+      "start": "1962-10-27 10:00",
+      "end": null,
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrn3sotbc1",
+      "rowId": "r_mxrn3sos47i",
+      "label": "U-2 shot down over Cuba",
+      "start": "1962-10-27 12:00",
+      "end": null,
+      "color": null,
+      "notes": "\"Black Saturday\"."
+    },
+    {
+      "id": "e_mxrn3sotcf8",
+      "rowId": "r_mxrn3sos3wf",
+      "label": "Withdrawal announced (Radio Moscow)",
+      "start": "1962-10-28 09:00",
+      "end": null,
+      "color": null,
+      "notes": ""
+    }
+  ],
+  "phases": [
+    {
+      "id": "p_mxrn3soti9c",
+      "label": "Discovery",
+      "time": "1962-10-14 00:00",
+      "color": "#555555",
+      "dash": true
+    },
+    {
+      "id": "p_mxrn3sotj5p",
+      "label": "Public crisis",
+      "time": "1962-10-22 19:00",
+      "color": "#aa3377",
+      "dash": true
+    },
+    {
+      "id": "p_mxrn3sotkoi",
+      "label": "Resolution",
+      "time": "1962-10-28 09:00",
+      "color": "#228833",
+      "dash": false
+    }
+  ],
+  "spans": [
+    {
+      "id": "s_mxrn3sotlto",
+      "label": "Thirteen days",
+      "start": "1962-10-16 00:00",
+      "end": "1962-10-29 00:00",
+      "color": "#ccbb44",
+      "opacity": 0.15
+    }
+  ],
+  "links": [
+    {
+      "id": "l_mxrn3sotdos",
+      "from": "e_mxrn3sot5dc",
+      "to": "e_mxrn3sot6nf",
+      "label": "",
+      "color": "#555555"
+    },
+    {
+      "id": "l_mxrn3sote8k",
+      "from": "e_mxrn3sot6nf",
+      "to": "e_mxrn3sot7mv",
+      "label": "",
+      "color": "#555555"
+    },
+    {
+      "id": "l_mxrn3sotffn",
+      "from": "e_mxrn3sot7mv",
+      "to": "e_mxrn3sot8x4",
+      "label": "",
+      "color": "#555555"
+    },
+    {
+      "id": "l_mxrn3sotg1y",
+      "from": "e_mxrn3sot9i1",
+      "to": "e_mxrn3sotcf8",
+      "label": "",
+      "color": "#555555"
+    },
+    {
+      "id": "l_mxrn3sothic",
+      "from": "e_mxrn3sotain",
+      "to": "e_mxrn3sotcf8",
+      "label": "",
+      "color": "#555555"
+    }
+  ],
+  "view": {
+    "start": "1962-10-12 00:00",
+    "end": "1962-11-02 00:00"
+  }
+}
