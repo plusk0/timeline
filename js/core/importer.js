@@ -127,9 +127,9 @@
     var m = mapping || guessMapping(table[0]);
     if (m.start == null || m.start < 0) { res.errors.push("No start column selected."); return res; }
     var start = opts.hasHeader === false ? 0 : 1;
-    var rowsByName = {};
+    var rowsByName = Object.create(null);
     doc.rows.forEach(function (r) { rowsByName[r.name.trim().toLowerCase()] = r; });
-    var groupsByName = {};
+    var groupsByName = Object.create(null);
     (doc.groups || []).forEach(function (g) { groupsByName[g.name.trim().toLowerCase()] = g; });
     var defaultRow = null;
     // a brand-new document has one empty placeholder row: reuse it, or drop it if unused

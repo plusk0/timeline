@@ -20,6 +20,7 @@
       Math.floor(Math.random() * 1296).toString(36);
   }
 
+  var SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
   var HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
   function color(c, fallback) {
     if (typeof c !== "string") return fallback === undefined ? null : fallback;
@@ -90,7 +91,7 @@
   /** Tags: array or "a, b; c" string -> trimmed, de-duplicated (case-insensitive) array. */
   function normalizeTags(v) {
     var list = Array.isArray(v) ? v : (v == null ? [] : String(v).split(/[,;|]/));
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     list.forEach(function (t) {
       t = String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, 40);
       if (!t || seen[t.toLowerCase()]) return;
@@ -120,7 +121,7 @@
 
   /** All tags used in the document, sorted case-insensitively. */
   function allTags(doc) {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     doc.events.forEach(function (e) {
       (e.tags || []).forEach(function (t) { if (!seen[t.toLowerCase()]) { seen[t.toLowerCase()] = true; out.push(t); } });
     });
@@ -249,7 +250,7 @@
   function addLink(doc, from, to, props) {
     props = props || {};
     if (!from || !to || from === to) return null;
-    var evs = {};
+    var evs = Object.create(null);
     doc.events.forEach(function (e) { evs[e.id] = true; });
     if (!evs[from] || !evs[to]) return null;
     if (doc.links.some(function (l) { return l.from === from && l.to === to; })) return null;
@@ -413,26 +414,32 @@
       throw new Error("This timeline was saved by a newer version of the app.");
     }
     var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], groups: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
-    var seen = {};
+    // IDs end up in HTML attributes and CSS selectors: only plain tokens are kept, anything else gets a
+    // fresh id and the references to it (row.groupId, event.rowId, link.from/to) are remapped.
+    var seen = Object.create(null), remap = { g: Object.create(null), r: Object.create(null), e: Object.create(null) };
     function id(v, prefix) {
-      v = v == null ? "" : String(v);
-      if (!v || seen[v]) v = newId(prefix);
+      var raw = v == null ? "" : String(v);
+      v = raw;
+      if (!SAFE_ID.test(v) || v in Object.prototype || seen[v]) v = newId(prefix);
       seen[v] = true;
+      if (remap[prefix] && raw && !(raw in remap[prefix])) remap[prefix][raw] = v;
       return v;
     }
+    function ref(kind, v) { v = v == null ? "" : String(v); return v in remap[kind] ? remap[kind][v] : null; }
     (raw.groups || []).forEach(function (g) {
       if (g) doc.groups.push({ id: id(g.id, "g"), name: str(g.name, "Group"), color: color(g.color) || "#5b6b7c", collapsed: !!g.collapsed });
     });
-    raw.rows.forEach(function (r) { if (r) addRow(doc, { id: id(r.id, "r"), name: r.name, color: r.color, groupId: r.groupId }); });
+    raw.rows.forEach(function (r) { if (r) addRow(doc, { id: id(r.id, "r"), name: r.name, color: r.color, groupId: ref("g", r.groupId) }); });
     normalizeOrder(doc);
     if (!doc.rows.length) addRow(doc, { name: "Row 1" });
-    var rowIds = {};
+    var rowIds = Object.create(null);
     doc.rows.forEach(function (r) { rowIds[r.id] = true; });
     raw.events.forEach(function (e) {
       if (!e) return;
       var start = s2t(e.start);
       if (start == null) return;                                 // unusable event
-      var rowId = rowIds[e.rowId] ? e.rowId : doc.rows[0].id;     // repair dangling row refs
+      var rowId = ref("r", e.rowId);
+      if (!rowId || !rowIds[rowId]) rowId = doc.rows[0].id;      // repair dangling row refs
       addEvent(doc, { id: id(e.id, "e"), rowId: rowId, label: e.label, start: start, end: s2t(e.end), color: e.color, notes: e.notes,
         tags: e.tags, startMin: s2t(e.startMin), endMax: s2t(e.endMax) });
     });
@@ -445,7 +452,7 @@
       if (a != null) addSpan(doc, { id: id(s.id, "s"), label: s.label, start: a, end: b == null ? a : b, color: s.color, opacity: s.opacity });
     });
     (raw.links || []).forEach(function (l) {
-      if (l) addLink(doc, l.from, l.to, { id: id(l.id, "l"), label: l.label, color: l.color });
+      if (l) addLink(doc, ref("e", l.from), ref("e", l.to), { id: id(l.id, "l"), label: l.label, color: l.color });
     });
     doc.settings = normalizeSettings(raw.settings);
     (raw.views || []).forEach(function (v) {

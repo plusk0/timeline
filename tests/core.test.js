@@ -371,3 +371,36 @@ test("exporter: cells that Excel would read as formulas are guarded and round-tr
   assert.equal(e.label, "=SUM(A1)"); assert.equal(e.notes, "@home"); assert.deepEqual(e.tags, ["+1"]);
   assert.equal(e.start, time.parse("-0500-03-01"));
 });
+
+test("security: unsafe or prototype-named ids from a file are replaced and references remapped", () => {
+  const X = '"><img src=x onerror=alert(1)>';
+  const d = model.fromJSON({
+    groups: [{ id: X + "g", name: "G" }],
+    rows: [{ id: X + "r", name: "R", groupId: X + "g" }, { id: "constructor", name: "R2" }, { id: "__proto__", name: "R3" }],
+    events: [{ id: X + "e", rowId: X + "r", label: "A", start: "2026-01-01" },
+             { id: "ok_id-1", rowId: "constructor", label: "B", start: "2026-01-02", tags: ["constructor", "toString"] }],
+    links: [{ id: X, from: X + "e", to: "ok_id-1" }],
+    views: [{ id: X, name: "V", start: "2026-01-01", end: "2026-01-02" }],
+    phases: [{ id: "<p>", time: "2026-01-01" }], spans: [{ id: "a b", start: "2026-01-01" }],
+  });
+  const ids = [].concat(d.groups, d.rows, d.events, d.links, d.views, d.phases, d.spans).map(x => x.id);
+  ids.forEach(id => assert.match(id, /^[A-Za-z0-9_-]+$/));
+  ["constructor", "__proto__"].forEach(bad => assert.ok(!ids.includes(bad)));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(d.rows[0].groupId, d.groups[0].id);          // membership kept
+  assert.equal(d.events[0].rowId, d.rows[0].id);            // row reference remapped
+  assert.equal(d.events[1].rowId, d.rows[1].id);            // "constructor" row remapped, not dangling
+  assert.equal(d.events[1].id, "ok_id-1");                  // safe ids are kept
+  assert.deepEqual(d.events[1].tags, ["constructor", "toString"]);
+  assert.equal(d.links.length, 1);
+  assert.deepEqual([d.links[0].from, d.links[0].to], [d.events[0].id, "ok_id-1"]);
+});
+
+test("security: importer handles row and group names that match Object.prototype keys", () => {
+  const doc = model.createDocument();
+  const res = importer.apply(doc, importer.parseCSV("Row;Group;Label;Start\nconstructor;toString;A;2026-01-01\n__proto__;;B;2026-01-02\n"), null, { hasHeader: true });
+  assert.equal(res.added, 2);
+  assert.deepEqual(doc.rows.map(r => r.name).sort(), ["__proto__", "constructor"]);
+  assert.equal(doc.groups[0].name, "toString");
+  doc.events.forEach(e => assert.ok(doc.rows.some(r => r.id === e.rowId)));
+});

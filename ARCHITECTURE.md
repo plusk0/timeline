@@ -8,6 +8,7 @@ A dependency-free timeline editor that runs from `index.html` over `file://` (Ed
 - **No libraries, CDNs or web fonts.** The `.xlsx` reader and everything else is hand-written.
 - **Times are UTC-naive milliseconds**: no time zones, no DST. `"2026-03-01 14:30"` is `Date.UTC(2026, 2, 1, 14, 30)`. Negative years work.
 - **UI is English and clutter-free**: icon buttons, hints only in tooltips.
+- **Opened files are untrusted.** `fromJSON` keeps only IDs matching `[A-Za-z0-9_-]{1,64}` (others are regenerated and their references remapped), colours must be hex, and all text goes through `render.esc`. A Content-Security-Policy in `index.html` blocks inline script as a second line of defence. Maps keyed by names or IDs use `Object.create(null)`.
 
 ## Files
 

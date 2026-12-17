@@ -1,6 +1,6 @@
 {
   "name": "timeline",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Local, dependency-free timeline editor (open index.html in Edge/Chrome).",
   "license": "MIT",

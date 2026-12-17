@@ -32,10 +32,21 @@
     return entries;
   }
 
+  var MAX_INFLATED = 200 * 1024 * 1024;   // guard against zip bombs: no real sheet part gets near this
+
   async function inflate(bytes) {
-    var ds = new DecompressionStream("deflate-raw");
-    var stream = new Blob([bytes]).stream().pipeThrough(ds);
-    return new Uint8Array(await new Response(stream).arrayBuffer());
+    var reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    var chunks = [], total = 0;
+    for (;;) {
+      var r = await reader.read();
+      if (r.done) break;
+      total += r.value.length;
+      if (total > MAX_INFLATED) { reader.cancel(); throw new Error("This Excel file is too large to import."); }
+      chunks.push(r.value);
+    }
+    var out = new Uint8Array(total), pos = 0;
+    chunks.forEach(function (c) { out.set(c, pos); pos += c.length; });
+    return out;
   }
 
   async function readEntry(buf, entries, path) {
