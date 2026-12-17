@@ -32,9 +32,39 @@
   function str(v, fallback) { return v == null ? (fallback || "") : String(v); }
 
   function createDocument() {
-    var doc = { version: VERSION, title: "Untitled timeline", rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null };
+    var doc = { version: VERSION, title: "Untitled timeline", rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
     addRow(doc, { name: "Row 1" });
     return doc;
+  }
+
+  // ---- display settings (stored in the file so exports/presentations look the same everywhere)
+  var SETTINGS = {
+    textSize: ["s", "m", "l", "xl"],          // label/header text size
+    density: ["compact", "normal", "roomy"],  // row/lane spacing
+    presentText: [0.8, 1, 1.25, 1.5],         // multiplier on the automatic presentation scale
+    labelTimes: ["off", "start", "range"]     // show times in event labels
+  };
+  var SETTING_DEFAULTS = { textSize: "m", density: "normal", presentText: 1, labelTimes: "off" };
+
+  function defaultSettings() { return Object.assign({}, SETTING_DEFAULTS); }
+
+  /** Validated copy of settings: unknown keys dropped, invalid values -> default. */
+  function normalizeSettings(raw) {
+    var out = defaultSettings();
+    if (raw && typeof raw === "object") {
+      Object.keys(SETTINGS).forEach(function (k) {
+        var v = raw[k];
+        if (k === "presentText") v = +v;
+        if (SETTINGS[k].indexOf(v) >= 0) out[k] = v;
+      });
+    }
+    return out;
+  }
+
+  /** Apply a settings patch (validated). Returns the settings object. */
+  function setSettings(doc, patch) {
+    doc.settings = normalizeSettings(Object.assign({}, doc.settings || {}, patch || {}));
+    return doc.settings;
   }
 
   function nextColor(list) {
@@ -233,6 +263,7 @@
         return { id: s.id, label: s.label, start: t2s(s.start), end: t2s(s.end), color: s.color, opacity: s.opacity };
       }),
       links: doc.links.map(function (l) { return { id: l.id, from: l.from, to: l.to, label: l.label, color: l.color }; }),
+      settings: normalizeSettings(doc.settings),
       views: (doc.views || []).map(function (v) { return { id: v.id, name: v.name, start: t2s(v.start), end: t2s(v.end), scroll: v.scroll }; }),
       view: doc.view && isFinite(doc.view.start) && isFinite(doc.view.end) ? { start: t2s(doc.view.start), end: t2s(doc.view.end) } : null
     };
@@ -249,7 +280,7 @@
     if (raw.version && raw.version > VERSION) {
       throw new Error("This timeline was saved by a newer version of the app.");
     }
-    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null };
+    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
     var seen = {};
     function id(v, prefix) {
       v = v == null ? "" : String(v);
@@ -279,6 +310,7 @@
     (raw.links || []).forEach(function (l) {
       if (l) addLink(doc, l.from, l.to, { id: id(l.id, "l"), label: l.label, color: l.color });
     });
+    doc.settings = normalizeSettings(raw.settings);
     (raw.views || []).forEach(function (v) {
       var a = v && s2t(v.start), b = v && s2t(v.end);
       if (a != null && b != null && b > a) addView(doc, { id: id(v.id, "v"), name: v.name, start: a, end: b, scroll: v.scroll });
@@ -294,6 +326,8 @@
     PALETTE: PALETTE, newId: newId, normalizeColor: color,
     createDocument: createDocument, addRow: addRow, addEvent: addEvent, addPhase: addPhase,
     addSpan: addSpan, addLink: addLink, find: find, update: update, remove: remove,
+    SETTINGS: SETTINGS, SETTING_DEFAULTS: SETTING_DEFAULTS, defaultSettings: defaultSettings,
+    normalizeSettings: normalizeSettings, setSettings: setSettings,
     moveRow: moveRow, addView: addView, moveView: moveView, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON
   };
 })();

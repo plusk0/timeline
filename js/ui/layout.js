@@ -13,7 +13,7 @@
     FONT_FAMILY: FONT_FAMILY,
     LABEL_FONT: '12.5px ' + FONT_FAMILY,
     LABEL_SIZE: 12.5,
-    HEADER_W: 196,      // live row header column
+    HEADER_W: 196,      // minimum live row header column (CSS --header-w); see headerWidth()
     AXIS_MAJOR: 24,     // dark ruler tier
     AXIS_MINOR: 22,     // light tick tier
     BAND: 22,           // minimum height of the marker band (span bars, phase flags)
@@ -29,6 +29,59 @@
     MIN_BAR_W: 3
   };
   C.TOP_H = C.AXIS_MAJOR + C.AXIS_MINOR + C.BAND;   // minimum; the real value is lay.topH
+
+  // ---- display settings → sizes ----------------------------------------------------------------
+  /* doc.settings.textSize scales all timeline text; bars grow with the text so labels still fit.
+   * doc.settings.density scales the vertical gaps (between lanes, row padding) and the horizontal gap
+   * between lane occupants. Axis text grows a little less than the labels (it is a ruler, not content). */
+  var TEXT_SCALE = { s: 0.9, m: 1, l: 1.15, xl: 1.3 };
+  var DENSITY_SCALE = { compact: 0.8, normal: 1, roomy: 1.25 };
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  /** Pure: the size constants for a settings object (missing/invalid values = defaults). */
+  function metrics(settings) {
+    var st = settings || {};
+    var t = TEXT_SCALE[st.textSize] || 1, d = DENSITY_SCALE[st.density] || 1;
+    var a = 1 + (t - 1) * 0.6;                         // axis text: 60 % of the label growth
+    var barH = Math.round(20 * t);
+    var m = {
+      TEXT_SCALE: t, DENSITY: d,
+      LABEL_SIZE: r1(12.5 * t),
+      HEADER_SIZE: r1(12.5 * t),
+      BAND_SIZE: r1(11.5 * t),
+      LINK_SIZE: r1(11 * t),
+      MINOR_SIZE: r1(11.5 * a),
+      MAJOR_SIZE: r1(12 * a),
+      AXIS_MAJOR: Math.round(24 * a),
+      AXIS_MINOR: Math.round(22 * a),
+      BAND: Math.round(22 * t),
+      SPAN_TIER: Math.round(18 * t),
+      PHASE_TIER: Math.round(19 * t),
+      BAR_H: barH,
+      LANE_H: barH + Math.max(4, Math.round(8 * t * d)),
+      ROW_PAD: Math.max(3, Math.round(6 * t * d)),
+      LABEL_PAD: Math.round(6 * t),
+      LABEL_GAP: Math.round(6 * t),
+      LANE_GAP: Math.round(10 * t * d),
+      DIAMOND: r1(barH * 0.35)
+    };
+    m.LABEL_FONT = m.LABEL_SIZE + 'px ' + FONT_FAMILY;
+    m.TOP_H = m.AXIS_MAJOR + m.AXIS_MINOR + m.BAND;
+    return m;
+  }
+
+  var appliedKey = null;
+  /** Makes C follow the document's display settings (C is shared, so render/export see the same
+   *  sizes). Cheap when nothing changed; clears the text measurement cache when the fonts change. */
+  function useSettings(settings) {
+    var st = settings || {};
+    var key = (st.textSize || '') + '|' + (st.density || '');
+    if (key === appliedKey) return C;
+    appliedKey = key;
+    Object.assign(C, metrics(st));
+    if (cache) cache.clear();
+    return C;
+  }
 
   /** Keeps SVG coordinates of items that reach far outside the view in a range browsers draw
    *  reliably (at deep zoom a century-long bar can be 1e10 px wide). */
@@ -70,6 +123,7 @@
    * Returns { spanLane: {id: lane}, spanLanes, phases: bool, h, spanY, phaseY } (y relative to band top).
    */
   function markers(doc) {
+    useSettings(doc.settings);
     var spans = doc.spans.slice().sort(function (a, b) { return a.start - b.start || b.end - a.end; });
     var ends = [], lane = {};
     spans.forEach(function (sp) {
@@ -97,7 +151,10 @@
    * and rows keep at least their height from the drag start, so nothing shifts under the pointer.
    */
   function compute(doc, view, opts) {
+    useSettings(doc.settings);
     var drag = opts && opts.drag || null;
+    var times = doc.settings && doc.settings.labelTimes;
+    var span = view.width * view.msPerPx;
     var rowsOut = [], rowById = {}, boxes = {};
     var byRow = {};
     doc.rows.forEach(function (r) { byRow[r.id] = []; });
@@ -112,9 +169,12 @@
       var floating = [];
       var items = list.map(function (ev) {
         var moment = ev.end == null;
-        var label = ev.label || '';
+        var name = ev.label || '';
+        var tt = name && times && times !== 'off' ? labelTime(ev, times, span) : '';
+        var label = tt ? tt + ' ' + name : name;
         var lw = label ? measure(label) : 0;
-        var b = { ev: ev, row: row, rowIndex: ri, moment: moment, color: ev.color || row.color, labelW: lw, text: label };
+        var b = { ev: ev, row: row, rowIndex: ri, moment: moment, color: ev.color || row.color, labelW: lw, text: label, timeLen: tt.length,
+          after: '', afterX: 0, afterW: 0 };
         if (moment) {
           var x = xOf(view, ev.start);
           b.x0 = x - C.DIAMOND; b.x1 = x + C.DIAMOND; b.cx = x;
@@ -123,11 +183,19 @@
         } else {
           b.x0 = xOf(view, ev.start);
           b.x1 = Math.max(xOf(view, ev.end), b.x0 + C.MIN_BAR_W);
-          b.inside = label && lw + 2 * C.LABEL_PAD + 2 <= b.x1 - b.x0;   // text starts at x0 + PAD + 2
+          var room = b.x1 - b.x0 - 2 * C.LABEL_PAD - 2;                  // text starts at x0 + PAD + 2
+          b.inside = !!label && lw <= room;
+          if (!b.inside && tt && measure(name) <= room) {
+            // the label fits its bar, only the time does not: the label stays inside and the time
+            // follows the bar (instead of the whole text moving out and leaving the bar empty)
+            b.inside = true; b.text = name; b.labelW = measure(name); b.timeLen = 0;
+            b.after = tt; b.afterW = measure(tt); b.afterX = b.x1 + C.LABEL_GAP;
+          }
           b.labelX = b.inside ? b.x0 + C.LABEL_PAD + 2 : b.x1 + C.LABEL_GAP;
         }
+        b.right = rightEdge(b);
         if (drag && drag.float[ev.id]) { b.floating = true; floating.push(b); return b; }
-        var occEnd = (b.inside || !label) ? b.x1 : b.labelX + lw;
+        var occEnd = b.right;
         // first lane whose last occupant ends before this one starts
         var lane = 0;
         while (lane < laneEnds.length && laneEnds[lane] + C.LANE_GAP > b.x0) lane++;
@@ -221,6 +289,74 @@
     return lay.rows[lay.rows.length - 1];
   }
 
+  /** Right end of everything a box draws: the bar/diamond, an outside label, or the time after the
+   *  bar. (Boxes built by hand, e.g. in tests, may lack `right`.) */
+  function rightEdge(b) {
+    if (b.after) return b.afterX + b.afterW;
+    return b.inside || !b.text ? b.x1 : b.labelX + b.labelW;
+  }
+
+  // ---- row header column ----------------------------------------------------------------------
+  var HEADER_CHROME = 34;   // colour chip, gaps and padding around the name (HTML header and export)
+  var HEADER_MAX = 320;     // at text size M; scales with the text size
+  /**
+   * Width of the row header column: wide enough for the longest row name at the current text size,
+   * at least `minW`, at most HEADER_MAX × text scale (and `limitW` when given, e.g. a share of the
+   * window). Longer names are shortened with an ellipsis.
+   */
+  function headerWidth(doc, minW, limitW) {
+    useSettings(doc.settings);
+    var font = '600 ' + C.HEADER_SIZE + 'px ' + FONT_FAMILY, need = 0;
+    doc.rows.forEach(function (r) { if (r.name) need = Math.max(need, measure(r.name, font)); });
+    var max = Math.round(HEADER_MAX * C.TEXT_SCALE);
+    if (limitW > 0) max = Math.min(max, limitW);
+    return Math.max(minW, Math.min(max, Math.ceil(need) + HEADER_CHROME));
+  }
+
+  // ---- times in labels ----------------------------------------------------------------------
+  /**
+   * Compact time text put in front of an event label (settings.labelTimes "start" / "range").
+   * The precision follows what is visible, so the text stays short at every zoom level:
+   *  - clock "08:00" / "08:00–09:30" / "22:00–01:30": the event has a time of day and less than 2 days
+   *    are visible (a range of 24 h or more is shown with dates instead);
+   *  - day "16 Oct" / "16–18 Oct" / "30 Sep–2 Oct": up to about a year visible, or whole days;
+   *  - month "Oct 1962" / "Oct–Dec 1962": up to about 30 years visible;
+   *  - year "1962" / "1962–1965": beyond that.
+   * Moments (end null) and ranges that collapse to the same text show one value.
+   */
+  function labelTime(ev, mode, span) {
+    if (!mode || mode === 'off' || ev.start == null || !isFinite(ev.start)) return '';
+    var T = TL.time, DAY = T.DAY, M = T.MONTHS;
+    var end = mode === 'range' && ev.end != null && ev.end > ev.start ? ev.end : null;
+    var p = function (t) { var d = new Date(t); return { y: d.getUTCFullYear(), mo: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes() }; };
+    var a = p(ev.start), b = end != null ? p(end) : null;
+    var clock = function (q) { return (q.h < 10 ? '0' : '') + q.h + ':' + (q.mi < 10 ? '0' : '') + q.mi; };
+    var hasClock = a.h || a.mi || (b && (b.h || b.mi));
+    var yr = String;   // astronomical years, as on the axis
+    // a dash between negative years ("-500–-400") is hard to read: spaced then
+    var dash = a.y < 0 || (b && b.y < 0) ? ' – ' : '–';
+    var out;
+    // a range of a day or more would read as hours of one day: it gets dates instead
+    var multiDay = b && end - ev.start >= DAY;
+    if (hasClock && span < 2 * DAY && !multiDay) {
+      // very short events (under a minute) collapse to one clock time
+      out = clock(a) + (b && clock(b) !== clock(a) ? '–' + clock(b) : '');
+    } else if (span < 400 * DAY) {
+      var dm = function (q) { return q.d + ' ' + M[q.mo]; };
+      if (!b || (a.y === b.y && a.mo === b.mo && a.d === b.d)) out = dm(a);
+      else if (a.y === b.y && a.mo === b.mo) out = a.d + dash + dm(b);
+      else out = dm(a) + dash + dm(b);
+    } else if (span < 30 * 365.25 * DAY) {
+      var my = function (q) { return M[q.mo] + ' ' + yr(q.y); };
+      if (!b || (a.y === b.y && a.mo === b.mo)) out = my(a);
+      else if (a.y === b.y) out = M[a.mo] + dash + my(b);
+      else out = my(a) + dash + my(b);
+    } else {
+      out = yr(a.y) + (b && b.y !== a.y ? dash + yr(b.y) : '');
+    }
+    return out;
+  }
+
   // ---- colour helpers -----------------------------------------------------------------------
   function hexToRgb(h) {
     h = (h || '#888888').replace('#', '');
@@ -247,8 +383,10 @@
     return l > 0.25 ? mix(hex, '#1e2b38', l > 0.5 ? 0.55 : 0.35) : hex;
   }
 
+  useSettings(null);
+
   TL.layout = {
-    C: C, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, fillHeights: fillHeights, stretch: stretch, rowAt: rowAt, markers: markers, clampX: clampX,
+    C: C, metrics: metrics, useSettings: useSettings, labelTime: labelTime, rightEdge: rightEdge, headerWidth: headerWidth, HEADER_CHROME: HEADER_CHROME, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, fillHeights: fillHeights, stretch: stretch, rowAt: rowAt, markers: markers, clampX: clampX,
     color: { mix: mix, luminance: luminance, deepen: deepen, hexToRgb: hexToRgb }
   };
 })();

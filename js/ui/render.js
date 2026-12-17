@@ -32,8 +32,8 @@
 
   // ---- link routing -------------------------------------------------------------------------
   /* A link leaves the source at its end and enters the target at its start. Rules:
-   *  - an outside label sits right of the source, so the link leaves through the bottom/top edge
-   *    (never across the label); otherwise it leaves through the right edge;
+   *  - an outside label (or the time after the bar) sits right of the source, so the link leaves
+   *    through the bottom/top edge (never across the label); otherwise it leaves through the right edge;
    *  - with room in front of the target it enters from the left (horizontal arrow);
    *  - if the target starts at, before or just after the source end (touching, overlapping,
    *    backward) it drops straight into the target's top/bottom edge (vertical arrow);
@@ -62,7 +62,7 @@
   function routeLink(a, b, W) {
     var cl = function (x) { return L.clampX(x, W); };
     var ar = attachRange(a), br = attachRange(b);
-    var sideExit = !a.text || a.inside;                     // right edge of the source is free
+    var sideExit = !(L.rightEdge(a) > a.x1);               // right edge of the source is free
     var sx = cl(a.x1 + (a.moment ? 0 : 1)), sy = a.cy;
     var tx = cl(b.x0 - (b.moment ? 0 : 1)), ty = b.cy;
     var c, head, p0;
@@ -123,17 +123,18 @@
     out.push('<rect x="0" y="' + yBand + '" width="' + W + '" height="' + band.h + '" fill="#ffffff"/>');
 
     // Minor ticks and labels
-    var minorFont = '11.5px ' + C.FONT_FAMILY;
+    var minorFont = C.MINOR_SIZE + 'px ' + C.FONT_FAMILY;
+    var minorY = n(yMinor + C.AXIS_MINOR / 2 + C.MINOR_SIZE * 0.35), majorY = n(C.AXIS_MAJOR / 2 + C.MAJOR_SIZE * 0.37);
     tk.minor.forEach(function (m, i) {
       var x = n(L.xOf(view, m.t));
       out.push('<line x1="' + x + '" y1="' + (yMinor + 4) + '" x2="' + x + '" y2="' + yBand + '" stroke="#c3cbd3"/>');
       var next = tk.minor[i + 1] ? L.xOf(view, tk.minor[i + 1].t) : W + 200;
       var label = L.fit(m.label, next - x - 8, minorFont);
-      if (label) out.push('<text x="' + (x + 4) + '" y="' + (yMinor + 15) + '" font-size="11.5" fill="' + MUTED + '">' + esc(label) + '</text>');
+      if (label) out.push('<text x="' + (x + 4) + '" y="' + minorY + '" font-size="' + C.MINOR_SIZE + '" fill="' + MUTED + '">' + esc(label) + '</text>');
     });
 
     // Major ticks: thin separators in the ruler, labels pinned to the left edge while scrolled past
-    var majorFont = '600 12px ' + C.FONT_FAMILY;
+    var majorFont = '600 ' + C.MAJOR_SIZE + 'px ' + C.FONT_FAMILY;
     tk.major.forEach(function (m, i) {
       var x = L.xOf(view, m.t);
       var next = tk.major[i + 1] ? L.xOf(view, tk.major[i + 1].t) : W + 400;
@@ -143,11 +144,11 @@
       var lx = Math.max(x, 0) + 8;
       if (x < 0) lx = Math.min(lx, next - w - 14); // pushed out by the next label
       if (lx + w > next - 6 && x >= 0) return;
-      out.push('<text x="' + n(lx) + '" y="16.5" font-size="12" font-weight="600" fill="#ffffff">' + esc(m.label) + '</text>');
+      out.push('<text x="' + n(lx) + '" y="' + majorY + '" font-size="' + C.MAJOR_SIZE + '" font-weight="600" fill="#ffffff">' + esc(m.label) + '</text>');
     });
 
     // Marker band: span bars in sub-rows (by time overlap), phase flags in their own sub-row below
-    var bandFont = '11.5px ' + C.FONT_FAMILY;
+    var bandFont = C.BAND_SIZE + 'px ' + C.FONT_FAMILY, bandBase = C.BAND_SIZE * 0.35;
     ctx.doc.spans.forEach(function (s) {
       var x0 = L.xOf(view, s.start), x1 = L.xOf(view, s.end);
       if (x1 < -20 || x0 > W + 20) return;
@@ -158,7 +159,7 @@
         '<rect data-part="move" x="' + n(cx0) + '" y="' + y + '" width="' + n(w) + '" height="' + h + '" rx="2" fill="' + col.mix(s.color, '#ffffff', 0.55) + '" stroke="' + (sel ? ACCENT : col.deepen(s.color)) + '" stroke-width="' + (sel ? 2 : 1) + '"/>');
       var vx0 = Math.max(x0, 0), vx1 = Math.min(x1, W);
       var label = L.fit(s.label || '', vx1 - vx0 - 10, bandFont);
-      if (label) out.push('<text x="' + n(vx0 + 5) + '" y="' + (y + 10.5) + '" font-size="11.5" fill="' + INK + '" pointer-events="none">' + esc(label) + '</text>');
+      if (label) out.push('<text x="' + n(vx0 + 5) + '" y="' + n(y + h / 2 + bandBase) + '" font-size="' + C.BAND_SIZE + '" fill="' + INK + '" pointer-events="none">' + esc(label) + '</text>');
       if (ctx.live) out.push('<rect data-part="l" class="hit-ew" x="' + n(cx0 - 4) + '" y="' + y + '" width="8" height="' + h + '" fill="transparent"/>' +
         '<rect data-part="r" class="hit-ew" x="' + n(cx1 - 4) + '" y="' + y + '" width="8" height="' + h + '" fill="transparent"/>');
       out.push('<title>' + esc((s.label ? s.label + '\n' : '') + TL.time.format(s.start, 'short') + ' – ' + TL.time.format(s.end, 'short') +
@@ -183,7 +184,7 @@
       out.push('<g data-id="' + p.id + '" data-kind="phase" data-part="move">' +
         '<line x1="' + n(x) + '" y1="' + pyTop + '" x2="' + n(x) + '" y2="' + H + '" stroke="' + (sel ? ACCENT : deep) + '" stroke-width="2"/>' +
         '<path d="M' + n(x) + ' ' + y + 'h' + n(w) + 'l-' + Math.min(4, w / 2) + ' ' + h / 2 + 'l' + Math.min(4, w / 2) + ' ' + h / 2 + 'h-' + n(w) + 'z" fill="' + col.mix(p.color, '#ffffff', 0.82) + '" stroke="' + (sel ? ACCENT : deep) + '" stroke-width="' + (sel ? 2 : 1) + '"/>' +
-        (label ? '<text x="' + n(x + 4) + '" y="' + (y + 11.5) + '" font-size="11.5" fill="' + INK + '">' + esc(label) + '</text>' : '') +
+        (label ? '<text x="' + n(x + 4) + '" y="' + n(y + h / 2 + bandBase) + '" font-size="' + C.BAND_SIZE + '" fill="' + INK + '">' + esc(label) + '</text>' : '') +
         (ctx.live ? '<rect x="' + n(x - 4) + '" y="' + pyTop + '" width="8" height="' + (H - pyTop) + '" fill="transparent"/>' : '') +
         '<title>' + esc((p.label ? p.label + '\n' : '') + TL.time.format(p.time, 'short')) + '</title></g>');
     });
@@ -193,7 +194,34 @@
     return out.join('');
   }
 
+  /** Label text with the time prefix (settings.labelTimes) set in the muted colour. `label` may be
+   *  shortened with an ellipsis; the prefix is muted as far as it is still there. */
+  function labelMarkup(label, b) {
+    var k = Math.min(b.timeLen || 0, label.length);
+    if (!k || label.slice(0, k) !== b.text.slice(0, k)) return esc(label);
+    return '<tspan fill="' + MUTED + '">' + esc(label.slice(0, k)) + '</tspan>' + esc(label.slice(k));
+  }
+
   // ---- body (rows) --------------------------------------------------------------------------
+  // outside labels: white glyph halo over lines and span shading; draggable like the bar
+  var HALO = ' data-part="move" stroke="#ffffff" stroke-opacity=".85" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"';
+
+  /** Clip path data (even-odd): the whole body minus a box around every visible outside label and
+   *  time-after-bar. '' when there are none. Selected labels are bold, so their box is a bit wider. */
+  function labelGaps(lay, sel, W, H, visY) {
+    var holes = [], hy = C.LABEL_SIZE * 0.62;
+    var cl = function (x) { return n(Math.max(-5, Math.min(W + 5, x))); };
+    for (var id in lay.boxes) {
+      var b = lay.boxes[id], x0, x1;
+      if (b.text && !b.inside) { x0 = b.labelX; x1 = b.labelX + b.labelW * (sel.has(id) ? 1.08 : 1); }
+      else if (b.after) { x0 = b.afterX; x1 = b.afterX + b.afterW; }
+      else continue;
+      if (x1 < -2 || x0 > W + 2 || !visY(b.cy - hy, b.cy + hy)) continue;
+      holes.push('M' + cl(x0 - 2) + ' ' + n(b.cy - hy) + 'H' + cl(x1 + 2) + 'V' + n(b.cy + hy) + 'H' + cl(x0 - 2) + 'Z');
+    }
+    return holes.length ? 'M-10 -10H' + (W + 10) + 'V' + (H + 10) + 'H-10Z' + holes.join('') : '';
+  }
+
   /** ctx: {doc, lay, view, height, sel, live, linkFrom, ghost, clipY}.
    *  clipY = {top, bottom} (live view only): rows outside this band are not drawn. */
   function body(ctx) {
@@ -212,13 +240,21 @@
       out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + W + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '" pointer-events="none"/>');
     });
 
+    // Labels outside their bars (and times after a bar) cut gaps into the vertical lines below them
+    // (grid, phase lines, span selection), so no line runs through a label: the white glyph halo
+    // alone leaves the space between words open ("26|Oct").
+    var gaps = labelGaps(lay, sel, W, H, visY);
+    var clipId = ctx.live ? 'tlLabelGaps' : 'tlLabelGapsExport';
+    var cut = gaps ? ' clip-path="url(#' + clipId + ')"' : '';
+    if (gaps) out.push('<defs><clipPath id="' + clipId + '"><path clip-rule="evenodd" d="' + gaps + '"/></clipPath></defs>');
+
     // Grid
     var g = [];
     tk.minor.forEach(function (m) { var x = Math.round(L.xOf(view, m.t)) + 0.5; g.push('M' + x + ' 0V' + H); });
-    out.push('<path d="' + g.join('') + '" stroke="' + GRID + '" pointer-events="none"/>');
+    out.push('<path d="' + g.join('') + '" stroke="' + GRID + '" pointer-events="none"' + cut + '/>');
     g = [];
     tk.major.forEach(function (m) { var x = Math.round(L.xOf(view, m.t)) + 0.5; if (x > 0) g.push('M' + x + ' 0V' + H); });
-    out.push('<path d="' + g.join('') + '" stroke="' + GRID_MAJOR + '" pointer-events="none"/>');
+    out.push('<path d="' + g.join('') + '" stroke="' + GRID_MAJOR + '" pointer-events="none"' + cut + '/>');
 
     // Background spans
     ctx.doc.spans.forEach(function (s) {
@@ -226,7 +262,7 @@
       if (x1 < 0 || x0 > W) return;
       x0 = L.clampX(x0, W); x1 = L.clampX(x1, W);
       out.push('<rect x="' + n(x0) + '" y="0" width="' + n(Math.max(x1 - x0, 1)) + '" height="' + H + '" fill="' + s.color + '" fill-opacity="' + s.opacity + '" pointer-events="none"/>');
-      if (sel.has(s.id)) out.push('<path d="M' + n(x0) + ' 0V' + H + 'M' + n(x1) + ' 0V' + H + '" stroke="' + ACCENT + '" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>');
+      if (sel.has(s.id)) out.push('<path d="M' + n(x0) + ' 0V' + H + 'M' + n(x1) + ' 0V' + H + '" stroke="' + ACCENT + '" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"' + cut + '/>');
     });
 
     // Phase lines (with a wide transparent hit line so they can be grabbed in the body)
@@ -237,7 +273,7 @@
       out.push('<g data-id="' + p.id + '" data-kind="phase" data-part="move">' +
         (ctx.live ? '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + H + '" stroke="transparent" stroke-width="9"/>' : '') +
         '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + H + '" stroke="' + (isSel ? ACCENT : col.deepen(p.color)) + '" stroke-width="' + (isSel ? 2 : 1.5) + '"' +
-        (p.dash ? ' stroke-dasharray="6 4"' : '') + ' pointer-events="none"/></g>');
+        (p.dash ? ' stroke-dasharray="6 4"' : '') + ' pointer-events="none"' + cut + '/></g>');
     });
 
     // Events (dragged events float on top of the others)
@@ -245,7 +281,7 @@
     ctx.doc.events.forEach(function (ev) {
       var b = boxes[ev.id];
       if (!b) return;
-      var right = b.inside ? b.x1 : b.labelX + b.labelW;
+      var right = L.rightEdge(b);
       if (right < -10 || b.x0 > W + 10 || !visY(b.y - 6, b.y + b.h + 6)) return;
       var isSel = sel.has(ev.id), isFrom = ctx.linkFrom === ev.id;
       var c = b.color, deep = col.deepen(c), s = [];
@@ -263,8 +299,9 @@
             '<rect x="' + n(bx0) + '" y="' + n(b.y) + '" width="3.5" height="' + b.h + '" rx="1.5" fill="' + c + '" pointer-events="none"/>');
         }
       }
+      var ty = n(b.cy + C.LABEL_SIZE * 0.344);
       if (b.text) {
-        var tx = b.labelX, ty = n(b.cy + 4.3);
+        var tx = b.labelX;
         var label = b.inside ? L.fit(b.text, b.x1 - b.x0 - 2 * C.LABEL_PAD - 2) : b.text;
         // Label partly scrolled out to the left: keep it readable at the left edge (inside only)
         if (b.inside && b.x0 < 0 && b.x1 > 60) {
@@ -273,7 +310,11 @@
           label = L.fit(b.text, Math.min(b.x1, W) - tx - C.LABEL_PAD);
         }
         s.push('<text x="' + n(tx) + '" y="' + ty + '" font-size="' + C.LABEL_SIZE + '" fill="' + INK + '"' +
-          (b.inside ? ' pointer-events="none"' : ' data-part="move" stroke="#ffffff" stroke-opacity=".85" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"') + (isSel ? ' font-weight="600"' : '') + '>' + esc(label) + '</text>');
+          (b.inside ? ' pointer-events="none"' : HALO) + (isSel ? ' font-weight="600"' : '') + '>' + labelMarkup(label, b) + '</text>');
+      }
+      // the time of an event whose label fits its bar but not together with the time: after the bar
+      if (b.after) {
+        s.push('<text x="' + n(b.afterX) + '" y="' + ty + '" font-size="' + C.LABEL_SIZE + '" fill="' + MUTED + '"' + HALO + '>' + esc(b.after) + '</text>');
       }
       if (ctx.live && !b.moment && b.x1 - b.x0 >= 10) {
         var ew = Math.min(7, (b.x1 - b.x0) / 3);
@@ -312,7 +353,7 @@
       linkOut.push(g);
       if (l.label) {
         // labels go above the events (white halo), the lines below them
-        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"><text x="' + n(r.mx) + '" y="' + n(r.my + 3.5) + '" font-size="11" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text></g>');
+        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"><text x="' + n(r.mx) + '" y="' + n(r.my + C.LINK_SIZE * 0.32) + '" font-size="' + C.LINK_SIZE + '" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text></g>');
       }
     });
 
@@ -325,7 +366,7 @@
     // Link handle on a single selected event (live only)
     if (ctx.live && ctx.handleFor && boxes[ctx.handleFor]) {
       var hb = boxes[ctx.handleFor];
-      var hx = (hb.inside || !hb.text ? hb.x1 : hb.labelX + hb.labelW) + 11;
+      var hx = L.rightEdge(hb) + 11;
       out.push('<g data-id="' + hb.ev.id + '" data-kind="event" data-part="handle" class="link-handle">' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="9" fill="transparent"/>' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="5" fill="#ffffff" stroke="' + ACCENT + '" stroke-width="1.75"/>' +
@@ -342,12 +383,12 @@
   // ---- row headers as SVG (export) ------------------------------------------------------------
   function headers(ctx, width) {
     var out = [], H = Math.max(ctx.height || 0, ctx.lay.height);
-    var font = '600 12.5px ' + C.FONT_FAMILY;
+    var font = '600 ' + C.HEADER_SIZE + 'px ' + C.FONT_FAMILY;
     out.push('<rect x="0" y="0" width="' + width + '" height="' + H + '" fill="#ffffff"/>');
     ctx.lay.rows.forEach(function (r) {
       if (r.index % 2 === 1) out.push('<rect x="0" y="' + r.y + '" width="' + width + '" height="' + r.h + '" fill="' + STRIPE + '"/>');
       out.push('<rect x="10" y="' + (r.y + C.ROW_PAD + 4) + '" width="4" height="' + (r.h - 2 * C.ROW_PAD - 8) + '" rx="2" fill="' + r.row.color + '"/>');
-      out.push('<text x="22" y="' + (r.y + C.ROW_PAD + C.LANE_H / 2 + 4.5) + '" font-size="12.5" font-weight="600" fill="' + INK + '">' + esc(L.fit(r.row.name, width - 32, font)) + '</text>');
+      out.push('<text x="22" y="' + n(r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2 + C.HEADER_SIZE * 0.36) + '" font-size="' + C.HEADER_SIZE + '" font-weight="600" fill="' + INK + '">' + esc(L.fit(r.row.name, width - 32, font)) + '</text>');
       out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + width + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '"/>');
     });
     out.push('<line x1="' + (width - 0.5) + '" y1="0" x2="' + (width - 0.5) + '" y2="' + H + '" stroke="#c9d1d9"/>');

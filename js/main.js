@@ -122,7 +122,7 @@
   }
 
   // ---- rendering --------------------------------------------------------------------------------
-  var frame = 0, inspectorDirty = false, topH = 0, clipY = null;
+  var frame = 0, inspectorDirty = false, topH = 0, clipY = null, headerKey = '';
   var FILL_MAX = 3;   // presentation: rows grow to at most this many times their natural height
   /** Schedule a render on the next animation frame. inspector=true forces an inspector rebuild. */
   app.invalidate = function (inspector) {
@@ -132,7 +132,17 @@
   app.renderNow = function () { if (frame) cancelAnimationFrame(frame); render(); };
 
   function bodyWidth() {
+    syncHeader();
     return Math.max(100, els.scroller.clientWidth - els.headers.offsetWidth);
+  }
+  /** Row header column: fits the longest row name at the current text size (TL.layout.headerWidth),
+   *  at least the stylesheet's --header-w (196 px, 140 px on narrow windows), at most 25 % of the
+   *  window. Set before the body width is measured, so views are shown exactly. */
+  var headerW = 0;
+  function syncHeader() {
+    var min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-w')) || C.HEADER_W;
+    var w = L.headerWidth(app.store.doc, min, Math.round(0.25 * window.innerWidth / (app.uiScale || 1)));
+    if (w !== headerW) { headerW = w; els.timeline.style.setProperty('--header-w', w + 'px'); }
   }
 
   function render() {
@@ -143,6 +153,15 @@
     var lay = app.lay = L.compute(doc, view, app.dragLayout ? { drag: app.dragLayout } : null);
     // the axis height sets the scroller's height: update it before measuring the scroller
     if (lay.topH !== topH) { topH = lay.topH; els.timeline.style.setProperty('--top-h', topH + 'px'); }
+    // row header (HTML) sizes follow the display settings (compute applied them to C)
+    var hk = C.HEADER_SIZE + '|' + C.ROW_PAD + '|' + C.LANE_H;
+    if (hk !== headerKey) {
+      headerKey = hk;
+      var ts = els.timeline.style;
+      ts.setProperty('--rh-size', C.HEADER_SIZE + 'px');
+      ts.setProperty('--rh-mid', (C.ROW_PAD + C.LANE_H / 2) + 'px');
+      ts.setProperty('--rh-chip', (C.ROW_PAD + 4) + 'px');
+    }
     var vh = els.scroller.clientHeight, st = els.scroller.scrollTop;
     // presenting: few rows grow (up to FILL_MAX x) to fill the screen below the axis instead of leaving it empty
     if (app.presenting) L.stretch(lay, vh, FILL_MAX, fillBasis(doc, view));
@@ -512,6 +531,7 @@
   TL.toolbar.build(document.getElementById('toolbar'), els.corner);
   TL.interact.init(app);
   TL.views.init(app);
+  TL.settings.init(app);
   TL.minimap.init(app);
   TL.present.init(app);
   app.view.width = bodyWidth();

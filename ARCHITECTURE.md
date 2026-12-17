@@ -41,6 +41,9 @@ doc = {
   links:  [{ id, from, to, label, color }],            // dependency arrow from event id -> event id
   views:  [{ id, name, start, end, scroll }],          // saved views / presentation stops, in order
                                                        // (time range in ms + vertical scroll in px)
+  settings: { textSize: "s"|"m"|"l"|"xl", density: "compact"|"normal"|"roomy",
+              presentText: 0.8|1|1.25|1.5, labelTimes: "off"|"start"|"range" },
+            // display settings, stored in the file (TL.model.setSettings validates; defaults m/normal/1/off)
   view:   { start, end } | null                        // last visible time range (ms), saved with file
 }
 ```
@@ -75,6 +78,7 @@ IDs are strings like `"e_k3j2h1"`, unique within a document.
 | `update(doc, id, patch)` | Shallow-assigns patch, re-normalises events/spans (`end >= start`). |
 | `remove(doc, ids)` | Removes items, cascading: row → its events → their links. |
 | `moveRow(doc, rowId, delta)`, `moveView(doc, viewId, delta)` | Reorder. |
+| `setSettings(doc, patch)` → settings, `normalizeSettings(raw)`, `defaultSettings()`, `SETTINGS` (allowed values) | Display settings; invalid values fall back to defaults. |
 | `duplicate(doc, ids)` → new ids | Copies events/phases/spans (offset none). |
 | `extent(doc)` → `{start, end} \| null` | Min/max over events, phases, spans. |
 | `PALETTE` | 10 well-distinguishable colors (`#rrggbb`). |
@@ -139,13 +143,39 @@ Notes on the UI internals other modules rely on:
   `opts.drag = { float: {id: true}, lanes: {id: lane}, rowH: {rowId: px} }` is used during an event drag:
   dragged events float on top in their original lane and rows keep their height from the drag start.
 - `TL.render.routeLink(fromBox, toBox, width)` → `{ d, head, mx, my, minX, maxX }`: link path. Leaves the
-  source through its right edge, or its bottom/top edge when an outside label sits there; enters the target
+  source through its right edge, or its bottom/top edge when an outside label (or a time after the bar)
+  sits there (`TL.layout.rightEdge(box)` = right end of everything a box draws); enters the target
   from the left when there is room, otherwise drops vertically into its top/bottom edge (touching,
   overlapping and backward links); same-lane links hop over (forward) or under (backward).
 - The live body only draws rows within one screen above/below the visible part (`ctx.clipY`); exports
   draw everything. SVG x coordinates are clamped (`TL.layout.clampX`) so very long items stay drawable
   at deep zoom.
-- Saved views, presentation and minimap (`js/ui/views.js`, `present.js`, `minimap.js`, loaded after
+- Display settings (`doc.settings`, `js/ui/settings.js`, toolbar "Aa"): a small popover with four
+  segmented controls (ARIA radio groups; hints are tooltips), each change one `store.change('Display
+  settings')`. `TL.layout.metrics(settings)` (pure) derives the sizes: text size s/m/l/xl scales the
+  label, row-name, band and link text by 0.9/1/1.15/1.3 (axis text by 60 % of that) and the bar
+  height with it; density compact/normal/roomy scales lane gaps, row padding and the horizontal lane
+  gap by 0.8/1/1.25. `compute()` and `markers()` call `TL.layout.useSettings(doc.settings)`, which
+  copies the sizes into the shared `C` (render and export read `C`) and clears the text measurement
+  cache when they change; main.js copies the row-header sizes to CSS variables (`--rh-size`,
+  `--rh-mid`, `--rh-chip`). So editor, presentation and SVG/PNG/print use the same sizes; the
+  minimap ignores them. `labelTimes` puts `TL.layout.labelTime(ev, mode, visibleSpan)` in front of
+  event labels (measured and stacked with them, drawn in the muted colour): "08:00" / "08:00–09:30"
+  when the event has a time of day and less than 2 days are visible (ranges of 24 h or more get
+  dates; under a minute collapses to one time), "16 Oct" / "16–22 Oct" up to ~400 days,
+  "Oct–Dec 1962" up to ~30 years, then "1962–1965" (spaced dash with negative years: "-500 – -400").
+  When a label fits inside its bar only without the time, it stays inside and the time is drawn after
+  the bar (`box.after`, `afterX`, `afterW`; part of the lane occupancy), so bars never go empty.
+  Outside labels and times after bars cut gaps into the vertical lines below them (grid, phase lines,
+  span selection edges) with an even-odd clip path (`tlLabelGaps` live, `tlLabelGapsExport` in
+  exports), so no line runs through a label; span shading stays. The row header column fits the
+  longest row name: `TL.layout.headerWidth(doc, minW, limitW)` = name + 34 px, at least `minW`, at most
+  320 px × text scale (and `limitW`). The live view sets `--header-w` on `.timeline` from it (minimum =
+  the stylesheet's `--header-w`, limit 25 % of the window) before measuring the body width; exports use
+  a 200 px minimum. Longer names get an ellipsis.
+  `presentText` multiplies the presentation scale: `TL.present.scaleFor(w, h, k)` = auto × k, within
+  0.75–4 (the pill keeps the automatic scale).
+- Saved views, presentation and minimap (`js/ui/views.js`, `settings.js`, `present.js`, `minimap.js`, loaded after
   `interact.js`):
   - `TL.views`: capture (`V`, inserted after the active view, named after its range, e.g.
     "14 – 24 Oct 1962"; "Update" renames it along while the name is still that range text), jump (`1`–`9`, list, minimap markers),

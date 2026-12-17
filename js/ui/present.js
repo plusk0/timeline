@@ -18,18 +18,23 @@
   /**
    * Scale for a screen of w×h CSS px: the screen is treated as (at least) 1280×720 and everything is
    * enlarged to fill it, e.g. 1.5 at 1920×1080, 3 at 3840×2160. Never below 1 (1024×768 stays 1).
+   * `text` (doc.settings.presentText, default 1) multiplies that automatic scale; the result stays
+   * within 0.75–4 so the timeline neither shrinks to nothing nor shows only a sliver of time.
    */
-  function scaleFor(w, h) {
+  function scaleFor(w, h, text) {
     var k = Math.min(w / BASE_W, (h == null ? Infinity : h / BASE_H));
-    return Math.round(Math.max(1, Math.min(MAX_SCALE, k)) * 20) / 20;
+    var s = Math.max(1, Math.min(MAX_SCALE, k)) * (text > 0 ? text : 1);
+    return Math.round(Math.max(0.75, Math.min(4, s)) * 20) / 20;
   }
 
   function applyScale() {
-    var s = scaleFor(window.innerWidth, window.innerHeight);
+    var st = app.store.doc.settings;
+    var s = scaleFor(window.innerWidth, window.innerHeight, st && st.presentText);
     app.uiScale = s;
     app.els.timeline.style.zoom = s === 1 ? '' : String(s);
-    // the indicator grows a little less than the timeline: it is for the presenter
-    var ps = Math.max(1, Math.round(s * 0.8 * 20) / 20);
+    // the indicator grows a little less than the timeline (it is for the presenter) and ignores
+    // the presentation text setting
+    var ps = Math.max(1, Math.round(scaleFor(window.innerWidth, window.innerHeight) * 0.8 * 20) / 20);
     pill.style.zoom = ps === 1 ? '' : String(ps);
   }
 
@@ -39,6 +44,7 @@
     var r = app.visibleRange(), scroll = app.els.scroller.scrollTop;
     TL.views.stop();
     TL.views.close();
+    if (TL.settings) TL.settings.close();
     TL.ui.closeMenu();
     TL.ui.hideTip();
     app.cancelTool();

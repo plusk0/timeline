@@ -28,7 +28,7 @@
   function eventAt(x, y) {
     var boxes = app.lay.boxes, best = null;
     for (var id in boxes) {
-      var b = boxes[id], right = b.inside || !b.text ? b.x1 : b.labelX + b.labelW;
+      var b = boxes[id], right = L.rightEdge(b);
       if (x >= b.x0 - 3 && x <= right + 3 && y >= b.y - 3 && y <= b.y + b.h + 3) { best = b; }
     }
     return best;
@@ -298,7 +298,7 @@
       move: function (dx, dy, p) {
         var b = app.lay.boxes[fromId];
         if (!b) return;
-        var x1 = (b.inside || !b.text ? b.x1 : b.labelX + b.labelW) + 11;
+        var x1 = L.rightEdge(b) + 11;
         app.ghost = { x1: x1, y1: b.cy, x2: p.x, y2: p.y };
         app.linkFrom = fromId;
       },

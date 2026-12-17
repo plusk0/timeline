@@ -15,6 +15,7 @@ A small, local timeline editor for processes, incidents and historical sequences
   - Or drag the bars: move in time, move to another row, drag an edge to resize.
   - Snapping is adjustable; hold Alt while dragging to turn it off.
 - **Zoom**: from minutes to millennia, with an adaptive two-level time axis.
+- **Display settings** ("Aa" button): text size S–XL, row spacing, presentation text size and times on labels. They are saved in the timeline file, so exports and presentations look the same on every PC.
 - **Minimap**: an overview strip of the whole timeline. Click or drag it to navigate.
 - **Saved views and presentation mode**: save important views and step through them full screen with smooth transitions. Works with presenter clickers.
 - **Undo/redo**, autosave to the browser as crash recovery, and a warning before closing with unsaved changes.
@@ -44,6 +45,19 @@ All buttons have tooltips; hover over them to see what they do and their shortcu
 | Zoom | Ctrl + mouse wheel, `+` / `−`, fit all with `F` |
 | Pan in time | Shift + wheel, or drag the empty background |
 | Multi-select | Shift- or Ctrl-click |
+
+## Display settings
+
+The **Aa** button opens a small menu:
+
+| Setting | Options | Affects |
+|---|---|---|
+| Text | S / M / L / XL | Editor, presentation and exports |
+| Spacing | compact / normal / roomy | Editor, presentation and exports |
+| Presenting | 80% / Auto / 125% / 150% | Text size in presentation mode (Auto fits the screen) |
+| Times | Off / Start / Range | Shows times in labels, e.g. "08:00–09:30 Briefing". The format follows the zoom: hours, days, months or years |
+
+Changes can be undone and are saved in the timeline file.
 
 ## Presenting
 
@@ -107,6 +121,7 @@ Plain JSON. Times are written as `YYYY-MM-DD HH:MM` without a time zone (what yo
   "phases": [{ "id": "p1", "label": "Phase 1", "time": "2026-03-01 00:00", "color": "#555555", "dash": true }],
   "spans":  [{ "id": "s1", "label": "Exercise", "start": "2026-03-01 00:00", "end": "2026-03-03 00:00", "color": "#ccbb44", "opacity": 0.18 }],
   "links":  [{ "id": "l1", "from": "e1", "to": "e2", "label": "", "color": "#555555" }],
+  "settings": { "textSize": "m", "density": "normal", "presentText": 1, "labelTimes": "off" },
   "views":  [{ "id": "v1", "name": "Overview", "start": "…", "end": "…", "scroll": 0 }],
   "view":   { "start": "…", "end": "…" } }
 ```

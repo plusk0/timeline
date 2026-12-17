@@ -13,6 +13,9 @@
   --danger: #b42318;
   --header-w: 196px;
   --top-h: 68px;
+  --rh-size: 12.5px;  /* row header name; --rh-mid = centre of the first lane; set from the display settings */
+  --rh-mid: 20px;
+  --rh-chip: 10px;
   --font: "Segoe UI", "Segoe UI Variable Text", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 }
 
@@ -128,26 +131,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rh.alt { background: #f8f9fb; }
 .rh.sel { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
 .rh-chip {
-  flex: none; width: 4px; border-radius: 2px; margin-top: 10px; align-self: stretch; margin-bottom: 10px;
+  flex: none; width: 4px; border-radius: 2px; margin-top: var(--rh-chip); align-self: stretch; margin-bottom: var(--rh-chip);
   padding: 0; border: 0; cursor: pointer;
 }
 .rh-chip:hover { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--line); }
 .rh-name {
-  flex: 1; min-width: 0; height: 40px; line-height: 40px; cursor: grab;
-  font-weight: 600; font-size: 12.5px;
+  flex: 1; min-width: 0; height: calc(2 * var(--rh-mid)); line-height: calc(2 * var(--rh-mid)); cursor: grab;
+  font-weight: 600; font-size: var(--rh-size);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .rh-input {
-  flex: 1; min-width: 0; margin-top: 8px; height: 24px;
+  flex: 1; min-width: 0; margin-top: calc(var(--rh-mid) - 12px); height: 24px;
   border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px;
-  font-weight: 600; font-size: 12.5px; outline: none;
+  font-weight: 600; font-size: min(var(--rh-size), 15px); outline: none;
 }
 .row-headers.dragging, .row-headers.dragging * { cursor: grabbing !important; }
 .row-drop {
   position: absolute; left: 0; right: 0; height: 2px; z-index: 5; pointer-events: none;
   background: var(--accent); box-shadow: 0 0 0 1px rgba(255, 255, 255, .8);
 }
-.rh-tools { display: none; gap: 0; margin-top: 8px; flex: none; }
+.rh-tools { display: none; gap: 0; margin-top: calc(var(--rh-mid) - 12px); flex: none; }
 .rh:hover .rh-tools, .rh.sel .rh-tools { display: flex; }
 .rh-tools button {
   width: 22px; height: 24px; border: 0; background: transparent; border-radius: 4px;
@@ -319,6 +322,38 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .mm-mark:hover { border-color: var(--faint); color: var(--ink); }
 .mm-mark.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* ---- display settings popover (same surface as the views popover) --------------------------- */
+.settings-pop {
+  position: fixed; z-index: 45;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 10px 10px; box-shadow: 0 10px 28px rgba(30, 43, 56, .16);
+}
+.sp-head { display: flex; align-items: center; padding: 0 0 4px; margin-right: -6px; }
+.sp-head .grow { flex: 1; }
+.sp-head .tbtn { width: 28px; height: 28px; }
+.sp-title { font-size: 12px; color: var(--muted); }
+.sp-row { display: grid; grid-template-columns: 70px auto; align-items: center; gap: 8px; }
+.sp-row + .sp-row { margin-top: 6px; }
+.sp-label { font-size: 12px; color: var(--muted); cursor: default; }
+/* segmented control: one track, the chosen value is a raised white chip */
+.seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px;
+  padding: 2px; border-radius: 7px; background: var(--chrome-2);
+  width: 200px;
+}
+.seg button {
+  height: 26px; min-width: 0; padding: 0 4px;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.seg button:hover { color: var(--ink); background: rgba(255, 255, 255, .55); }
+.seg button.on {
+  background: var(--paper); color: var(--accent); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(30, 43, 56, .16), 0 0 0 1px rgba(30, 43, 56, .06);
+}
+.seg button:focus-visible { outline-offset: -1px; }
 
 /* ---- saved views popover ------------------------------------------------------------------- */
 .views-pop {

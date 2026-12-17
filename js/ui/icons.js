@@ -38,6 +38,11 @@
     capture: '<path d="M4 7.5h3l1.6-2.5h6.8L17 7.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
     prev: '<path d="M15 6l-6 6 6 6"/>',
     next: '<path d="M9 6l6 6-6 6"/>',
+    display: '<path d="M2.5 19L7.5 5l5 14M4.3 14.2h6.4"/><circle cx="17.6" cy="15.6" r="3.3"/><path d="M20.9 12.3V19"/>',
+    densityCompact: '<path d="M5 8.5h14M5 12h14M5 15.5h14"/>',
+    densityNormal: '<path d="M5 6.5h14M5 12h14M5 17.5h14"/>',
+    densityRoomy: '<path d="M5 4.5h14M5 12h14M5 19.5h14"/>',
+    reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v4.2h4.2"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'
   };
 

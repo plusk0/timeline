@@ -73,6 +73,8 @@
     snapWrap.appendChild(snapSel);
     items.push(snapWrap);
     items.push(sep());
+    items.push(button('display', 'display', 'Display settings', null, function (e, b) { TL.settings.toggle(b); }));
+    btns.display.setAttribute('aria-haspopup', 'dialog');
     items.push(button('minimap', 'minimap', 'Show or hide the overview', 'M', cmd.toggleMinimap));
     items.push(button('viewAdd', 'viewAdd', 'Save the current view', 'V', cmd.captureView));
     items.push(button('views', 'views', 'Saved views', '1 – 9 to jump', cmd.toggleViews));
@@ -97,6 +99,8 @@
     btns.inspector.classList.toggle('on', app.inspectorOpen);
     btns.minimap.classList.toggle('on', TL.minimap.shown());
     btns.views.classList.toggle('on', TL.views.isOpen());
+    btns.display.classList.toggle('on', TL.settings.isOpen());
+    btns.display.setAttribute('aria-expanded', TL.settings.isOpen() ? 'true' : 'false');
     var nv = s.doc.views.length;
     btns.views.setAttribute('data-tip', nv ? 'Saved views (' + nv + ')' : 'Saved views');
     btns.present.setAttribute('data-tip', nv ? 'Present: step through the ' + nv + ' saved view' + (nv === 1 ? '' : 's') :

@@ -2,12 +2,13 @@
 (function () {
   var TL = window.TL = window.TL || {};
   var C = TL.layout.C;
-  var HEADER_W = 200, TITLE_H = 40;
+  var HEADER_MIN = 200, TITLE_H = 40;
 
   /** Builds a standalone SVG string. view = {start, msPerPx, width}. */
   function svg(doc, view, opts) {
     opts = opts || {};
-    var lay = TL.layout.compute(doc, view);
+    var lay = TL.layout.compute(doc, view);   // also applies doc.settings to C (sizes)
+    var HEADER_W = TL.layout.headerWidth(doc, HEADER_MIN);   // fits the row names, as in the editor
     var TOP_H = lay.topH;
     var W = HEADER_W + view.width;
     var bodyH = Math.max(lay.height, C.LANE_H + 2 * C.ROW_PAD);
@@ -22,7 +23,7 @@
       : T.format(Math.round(t0 / 60000) * 60000, 'short') + ' – ' + T.format(Math.round(t1 / 60000) * 60000, 'short');
     var s = [];
     s.push('<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"' +
-      ' font-family="' + esc(C.FONT_FAMILY) + '" font-size="12.5" text-rendering="geometricPrecision">');
+      ' font-family="' + esc(C.FONT_FAMILY) + '" font-size="' + C.LABEL_SIZE + '" text-rendering="geometricPrecision">');
     s.push('<title>' + esc(doc.title || 'Timeline') + '</title>');
     s.push('<defs><clipPath id="tlClipBody"><rect x="0" y="0" width="' + view.width + '" height="' + (TOP_H + bodyH) + '"/></clipPath></defs>');
     s.push('<rect width="' + W + '" height="' + H + '" fill="#ffffff"/>');

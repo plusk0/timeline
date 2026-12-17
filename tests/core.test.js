@@ -262,3 +262,17 @@ test("model: saved views (presentation jump points)", () => {
   // older files without views still load
   assert.deepEqual(model.fromJSON({ rows: [], events: [] }).views, []);
 });
+
+test("model: display settings", () => {
+  const doc = model.createDocument();
+  assert.deepEqual(doc.settings, { textSize: "m", density: "normal", presentText: 1, labelTimes: "off" });
+  model.setSettings(doc, { textSize: "xl", labelTimes: "range", bogus: 1 });
+  assert.deepEqual(doc.settings, { textSize: "xl", density: "normal", presentText: 1, labelTimes: "range" });
+  model.setSettings(doc, { density: "huge", presentText: "1.25" });     // invalid density ignored, string number ok
+  assert.equal(doc.settings.density, "normal");
+  assert.equal(doc.settings.presentText, 1.25);
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.deepEqual(back.settings, doc.settings);
+  assert.deepEqual(model.fromJSON({ rows: [], events: [] }).settings, model.defaultSettings(), "old files get defaults");
+  assert.deepEqual(model.fromJSON({ rows: [], events: [], settings: { textSize: 7 } }).settings.textSize, "m");
+});
