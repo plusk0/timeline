@@ -8,5 +8,5 @@ mkdir -p dist
 out="dist/timeline-${version}.zip"
 rm -f "$out"
 git archive --format=zip --prefix="timeline-${version}/" -o "$out" HEAD \
-  index.html Timeline.cmd README.md LICENSE css js examples docs
+  index.html Timeline.cmd README.md LICENSE css js examples
 echo "$out ($(du -h "$out" | cut -f1))"
