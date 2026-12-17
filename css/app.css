@@ -586,7 +586,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tv-table tbody tr:hover td { background: #f8f9fb; }
 .tv-table tbody tr.sel td { background: var(--accent-tint); }
 .tv-table tbody tr.sel td.c-sw { box-shadow: inset 3px 0 0 var(--accent); }
-.tv-table tbody tr.dim td > * { opacity: .38; }
+.tv-table tbody tr.dim td > *,
+.tv-table tbody tr.dim td.c-num, .tv-table tbody tr.dim td.c-unc { opacity: .38; }   /* text-only cells have no child element */
 .tv-table .c-sw { padding-left: 10px; }
 .tv-sw { display: block; width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(30, 43, 56, .15); }
 .tv-sw.moment { transform: rotate(45deg) scale(.85); border-radius: 1px; }

@@ -4,36 +4,84 @@
   "title": "Cuban Missile Crisis, October 1962 (example)",
   "rows": [
     {
-      "id": "r_mxrn3sos2lg",
-      "name": "White House & ExComm",
+      "id": "r_mxrvtgck26j",
+      "name": "White House",
       "color": "#4477aa",
-      "groupId": "g_mxrv86sw16c"
+      "groupId": "g_mxrvtgclb6b"
     },
     {
-      "id": "r_mxrn3sos47i",
-      "name": "Military & intelligence",
+      "id": "r_mxrvtgcl3oy",
+      "name": "ExComm",
+      "color": "#66ccee",
+      "groupId": "g_mxrvtgclb6b"
+    },
+    {
+      "id": "r_mxrvtgcl4t0",
+      "name": "State Department",
       "color": "#228833",
-      "groupId": "g_mxrv86sw16c"
+      "groupId": "g_mxrvtgclb6b"
     },
     {
-      "id": "r_mxrn3sos3wf",
-      "name": "Soviet Union",
+      "id": "r_mxrvtgcl5sk",
+      "name": "Kremlin",
       "color": "#ee6677",
+      "groupId": "g_mxrvtgclcu3"
+    },
+    {
+      "id": "r_mxrvtgcl6fa",
+      "name": "Presidium",
+      "color": "#aa3377",
+      "groupId": "g_mxrvtgclcu3"
+    },
+    {
+      "id": "r_mxrvtgcl7tx",
+      "name": "US Navy",
+      "color": "#4477aa",
+      "groupId": "g_mxrvtgcldu5"
+    },
+    {
+      "id": "r_mxrvtgcl8vu",
+      "name": "Strategic Air Command",
+      "color": "#5b6b7c",
+      "groupId": "g_mxrvtgcldu5"
+    },
+    {
+      "id": "r_mxrvtgcl98p",
+      "name": "Soviet forces on Cuba",
+      "color": "#cc6633",
+      "groupId": "g_mxrvtgcldu5"
+    },
+    {
+      "id": "r_mxrvtgclay7",
+      "name": "United Nations",
+      "color": "#ccbb44",
       "groupId": null
     }
   ],
   "groups": [
     {
-      "id": "g_mxrv86sw16c",
-      "name": "United States",
+      "id": "g_mxrvtgclb6b",
+      "name": "Washington",
       "color": "#4477aa",
+      "collapsed": false
+    },
+    {
+      "id": "g_mxrvtgclcu3",
+      "name": "Moscow",
+      "color": "#cc3344",
+      "collapsed": false
+    },
+    {
+      "id": "g_mxrvtgcldu5",
+      "name": "Military",
+      "color": "#5b6b7c",
       "collapsed": false
     }
   ],
   "events": [
     {
-      "id": "e_mxrn3sot5dc",
-      "rowId": "r_mxrn3sos47i",
+      "id": "e_mxrvtgcmemq",
+      "rowId": "r_mxrvtgcl8vu",
       "label": "U-2 photographs missile sites",
       "start": "1962-10-14 07:30",
       "end": null,
@@ -43,40 +91,138 @@
         "Intelligence"
       ],
       "color": null,
-      "notes": "Reconnaissance flight over western Cuba."
+      "notes": ""
     },
     {
-      "id": "e_mxrn3sot6nf",
-      "rowId": "r_mxrn3sos2lg",
-      "label": "ExComm deliberations",
-      "start": "1962-10-16 11:50",
-      "end": "1962-10-22 19:00",
+      "id": "e_mxrvtgcufen",
+      "rowId": "r_mxrvtgcl8vu",
+      "label": "Photo analysis at NPIC",
+      "start": "1962-10-15 09:00",
+      "end": "1962-10-15 20:00",
       "startMin": null,
       "endMax": null,
       "tags": [
-        "Decision"
+        "Intelligence"
       ],
       "color": null,
-      "notes": "Kennedy briefed on 16 Oct; options from air strike to blockade."
+      "notes": ""
     },
     {
-      "id": "e_mxrn3sot7mv",
-      "rowId": "r_mxrn3sos2lg",
+      "id": "e_mxrvtgcugb0",
+      "rowId": "r_mxrvtgck26j",
+      "label": "Kennedy briefed",
+      "start": "1962-10-16 08:45",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Intelligence"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuhkr",
+      "rowId": "r_mxrvtgcl3oy",
+      "label": "ExComm deliberations",
+      "start": "1962-10-16 11:50",
+      "end": "1962-10-22 19:00",
+      "startMin": "1962-10-16 09:00",
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcui2y",
+      "rowId": "r_mxrvtgcl3oy",
+      "label": "Air strike option debated",
+      "start": "1962-10-17 00:00",
+      "end": "1962-10-19 00:00",
+      "startMin": null,
+      "endMax": "1962-10-20 12:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcujuz",
+      "rowId": "r_mxrvtgcl3oy",
+      "label": "Quarantine chosen",
+      "start": "1962-10-20 14:00",
+      "end": null,
+      "startMin": "1962-10-19 18:00",
+      "endMax": "1962-10-21 10:00",
+      "tags": [
+        "Diplomacy",
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcukut",
+      "rowId": "r_mxrvtgcl4t0",
+      "label": "Gromyko meets Kennedy",
+      "start": "1962-10-18 17:00",
+      "end": "1962-10-18 19:15",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgculju",
+      "rowId": "r_mxrvtgcl4t0",
+      "label": "Allies informed",
+      "start": "1962-10-21 00:00",
+      "end": "1962-10-22 12:00",
+      "startMin": "1962-10-20 12:00",
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcumv2",
+      "rowId": "r_mxrvtgck26j",
       "label": "Kennedy TV address",
       "start": "1962-10-22 19:00",
       "end": "1962-10-22 19:20",
       "startMin": null,
       "endMax": null,
       "tags": [
-        "Media",
-        "Decision"
+        "Media"
       ],
       "color": null,
-      "notes": "Announces the naval 'quarantine'."
+      "notes": ""
     },
     {
-      "id": "e_mxrn3sot8x4",
-      "rowId": "r_mxrn3sos47i",
+      "id": "e_mxrvtgcunqm",
+      "rowId": "r_mxrvtgck26j",
+      "label": "Letters to Khrushchev",
+      "start": "1962-10-23 00:00",
+      "end": "1962-10-27 00:00",
+      "startMin": null,
+      "endMax": "1962-10-28 00:00",
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuogg",
+      "rowId": "r_mxrvtgcl7tx",
       "label": "Naval quarantine in force",
       "start": "1962-10-24 10:00",
       "end": "1962-11-20 18:00",
@@ -89,8 +235,150 @@
       "notes": ""
     },
     {
-      "id": "e_mxrn3sot9i1",
-      "rowId": "r_mxrn3sos3wf",
+      "id": "e_mxrvtgcupry",
+      "rowId": "r_mxrvtgcl7tx",
+      "label": "Ships turn back",
+      "start": "1962-10-24 10:25",
+      "end": null,
+      "startMin": "1962-10-24 09:00",
+      "endMax": "1962-10-24 13:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuqe",
+      "rowId": "r_mxrvtgcl7tx",
+      "label": "Marucla boarded",
+      "start": "1962-10-26 07:30",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcur4v",
+      "rowId": "r_mxrvtgcl7tx",
+      "label": "Low-level reconnaissance",
+      "start": "1962-10-23 00:00",
+      "end": "1962-11-15 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Intelligence",
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcusqz",
+      "rowId": "r_mxrvtgcl8vu",
+      "label": "DEFCON 3",
+      "start": "1962-10-22 19:00",
+      "end": "1962-10-24 10:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcut96",
+      "rowId": "r_mxrvtgcl8vu",
+      "label": "DEFCON 2",
+      "start": "1962-10-24 10:00",
+      "end": "1962-11-15 00:00",
+      "startMin": null,
+      "endMax": "1962-11-21 00:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuuag",
+      "rowId": "r_mxrvtgcl8vu",
+      "label": "U-2 shot down (Anderson)",
+      "start": "1962-10-27 10:22",
+      "end": null,
+      "startMin": "1962-10-27 09:00",
+      "endMax": "1962-10-27 12:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuvvq",
+      "rowId": "r_mxrvtgcl98p",
+      "label": "Missile deployment",
+      "start": "1962-09-08 00:00",
+      "end": "1962-10-25 00:00",
+      "startMin": "1962-08-20 00:00",
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuw1m",
+      "rowId": "r_mxrvtgcl98p",
+      "label": "Sites operational",
+      "start": "1962-10-25 00:00",
+      "end": null,
+      "startMin": "1962-10-21 00:00",
+      "endMax": "1962-10-28 00:00",
+      "tags": [
+        "Military",
+        "Intelligence"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuxxj",
+      "rowId": "r_mxrvtgcl98p",
+      "label": "IL-28 bombers assembled",
+      "start": "1962-10-10 00:00",
+      "end": "1962-11-01 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuyri",
+      "rowId": "r_mxrvtgcl98p",
+      "label": "Dismantling",
+      "start": "1962-10-29 00:00",
+      "end": "1962-11-09 00:00",
+      "startMin": null,
+      "endMax": "1962-11-12 00:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcuznl",
+      "rowId": "r_mxrvtgcl5sk",
       "label": "Khrushchev's first letter",
       "start": "1962-10-26 18:00",
       "end": null,
@@ -100,40 +388,26 @@
         "Diplomacy"
       ],
       "color": null,
-      "notes": "Offers withdrawal against a US no-invasion pledge."
+      "notes": ""
     },
     {
-      "id": "e_mxrn3sotain",
-      "rowId": "r_mxrn3sos3wf",
-      "label": "Second letter (Turkey missiles)",
-      "start": "1962-10-27 10:00",
+      "id": "e_mxrvtgcu10xl",
+      "rowId": "r_mxrvtgcl5sk",
+      "label": "Second letter (Turkey)",
+      "start": "1962-10-27 09:00",
       "end": null,
-      "startMin": "1962-10-27 08:00",
-      "endMax": "1962-10-27 11:00",
+      "startMin": "1962-10-27 06:00",
+      "endMax": null,
       "tags": [
         "Diplomacy"
       ],
       "color": null,
-      "notes": "Broadcast by Radio Moscow; time approximate."
+      "notes": ""
     },
     {
-      "id": "e_mxrn3sotbc1",
-      "rowId": "r_mxrn3sos47i",
-      "label": "U-2 shot down over Cuba",
-      "start": "1962-10-27 12:00",
-      "end": null,
-      "startMin": "1962-10-27 09:00",
-      "endMax": "1962-10-27 14:00",
-      "tags": [
-        "Military"
-      ],
-      "color": null,
-      "notes": "\"Black Saturday\". Exact time uncertain in this example."
-    },
-    {
-      "id": "e_mxrn3sotcf8",
-      "rowId": "r_mxrn3sos3wf",
-      "label": "Withdrawal announced (Radio Moscow)",
+      "id": "e_mxrvtgcu11a4",
+      "rowId": "r_mxrvtgcl5sk",
+      "label": "Radio Moscow broadcast",
       "start": "1962-10-28 09:00",
       "end": null,
       "startMin": null,
@@ -144,74 +418,290 @@
       ],
       "color": null,
       "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv12kp",
+      "rowId": "r_mxrvtgcl5sk",
+      "label": "Khrushchev learns of blockade",
+      "start": "1962-10-22 23:00",
+      "end": null,
+      "startMin": "1962-10-22 20:00",
+      "endMax": "1962-10-23 03:00",
+      "tags": [
+        "Intelligence"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1388",
+      "rowId": "r_mxrvtgcl6fa",
+      "label": "Presidium sessions",
+      "start": "1962-10-22 00:00",
+      "end": "1962-10-28 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv14l9",
+      "rowId": "r_mxrvtgcl6fa",
+      "label": "Operation Anadyr approved",
+      "start": "1962-05-24 00:00",
+      "end": null,
+      "startMin": "1962-05-20 00:00",
+      "endMax": "1962-05-28 00:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv15bb",
+      "rowId": "r_mxrvtgcl6fa",
+      "label": "Mikoyan to Havana",
+      "start": "1962-11-02 00:00",
+      "end": "1962-11-26 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv16c5",
+      "rowId": "r_mxrvtgclay7",
+      "label": "Stevenson–Zorin exchange",
+      "start": "1962-10-25 17:00",
+      "end": "1962-10-25 18:30",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy",
+        "Media"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv17e4",
+      "rowId": "r_mxrvtgclay7",
+      "label": "U Thant appeal",
+      "start": "1962-10-24 00:00",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv184q",
+      "rowId": "r_mxrvtgclay7",
+      "label": "UN Security Council",
+      "start": "1962-10-23 00:00",
+      "end": "1962-10-25 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1968",
+      "rowId": "r_mxrvtgclay7",
+      "label": "Inspection talks",
+      "start": "1962-10-30 00:00",
+      "end": "1962-11-20 00:00",
+      "startMin": null,
+      "endMax": "1962-11-30 00:00",
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1ayb",
+      "rowId": "r_mxrvtgck26j",
+      "label": "Robert Kennedy meets Dobrynin",
+      "start": "1962-10-27 19:45",
+      "end": "1962-10-27 20:30",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1bm7",
+      "rowId": "r_mxrvtgck26j",
+      "label": "Crisis ends",
+      "start": "1962-10-28 09:00",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1czu",
+      "rowId": "r_mxrvtgcl3oy",
+      "label": "Jupiter missile trade",
+      "start": "1962-10-27 00:00",
+      "end": "1962-10-28 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": "Secret part of the deal.\nRemoved April 1963."
+    },
+    {
+      "id": "e_mxrvtgcv1dbs",
+      "rowId": "r_mxrvtgcl4t0",
+      "label": "Press briefings",
+      "start": "1962-10-23 00:00",
+      "end": "1962-10-29 00:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Media"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1eln",
+      "rowId": "r_mxrvtgclay7",
+      "label": "Blockade enforcement debate",
+      "start": "1962-10-24 15:00",
+      "end": "1962-10-24 18:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1fuo",
+      "rowId": "r_mxrvtgcl98p",
+      "label": "Submarine B-59 incident",
+      "start": "1962-10-27 16:00",
+      "end": null,
+      "startMin": "1962-10-27 14:00",
+      "endMax": "1962-10-27 18:00",
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1guh",
+      "rowId": "r_mxrvtgcl7tx",
+      "label": "Quarantine lifted",
+      "start": "1962-11-20 18:00",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
+      "color": null,
+      "notes": ""
+    },
+    {
+      "id": "e_mxrvtgcv1hcm",
+      "rowId": "r_mxrvtgcl5sk",
+      "label": "Castro letter",
+      "start": "1962-10-26 23:00",
+      "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
+      "color": null,
+      "notes": ""
     }
   ],
   "phases": [
     {
-      "id": "p_mxrn3soti9c",
-      "label": "Discovery",
-      "time": "1962-10-14 00:00",
+      "id": "p_mxrvtgcv1nsy",
+      "label": "Public crisis",
+      "time": "1962-10-22 19:00",
       "color": "#555555",
       "dash": true
     },
     {
-      "id": "p_mxrn3sotj5p",
-      "label": "Public crisis",
-      "time": "1962-10-22 19:00",
-      "color": "#aa3377",
-      "dash": true
-    },
-    {
-      "id": "p_mxrn3sotkoi",
+      "id": "p_mxrvtgcv1obl",
       "label": "Resolution",
       "time": "1962-10-28 09:00",
-      "color": "#228833",
-      "dash": false
+      "color": "#555555",
+      "dash": true
     }
   ],
   "spans": [
     {
-      "id": "s_mxrn3sotlto",
+      "id": "s_mxrvtgcv1pfj",
       "label": "Thirteen days",
       "start": "1962-10-16 00:00",
-      "end": "1962-10-29 00:00",
+      "end": "1962-10-28 12:00",
       "color": "#ccbb44",
-      "opacity": 0.15
+      "opacity": 0.12
     }
   ],
   "links": [
     {
-      "id": "l_mxrn3sotdos",
-      "from": "e_mxrn3sot5dc",
-      "to": "e_mxrn3sot6nf",
+      "id": "l_mxrvtgcv1is6",
+      "from": "e_mxrvtgcmemq",
+      "to": "e_mxrvtgcuhkr",
       "label": "",
       "color": "#555555"
     },
     {
-      "id": "l_mxrn3sote8k",
-      "from": "e_mxrn3sot6nf",
-      "to": "e_mxrn3sot7mv",
+      "id": "l_mxrvtgcv1j18",
+      "from": "e_mxrvtgcuhkr",
+      "to": "e_mxrvtgcumv2",
       "label": "",
       "color": "#555555"
     },
     {
-      "id": "l_mxrn3sotffn",
-      "from": "e_mxrn3sot7mv",
-      "to": "e_mxrn3sot8x4",
+      "id": "l_mxrvtgcv1kih",
+      "from": "e_mxrvtgcumv2",
+      "to": "e_mxrvtgcuogg",
       "label": "",
       "color": "#555555"
     },
     {
-      "id": "l_mxrn3sotg1y",
-      "from": "e_mxrn3sot9i1",
-      "to": "e_mxrn3sotcf8",
+      "id": "l_mxrvtgcv1lfq",
+      "from": "e_mxrvtgcuznl",
+      "to": "e_mxrvtgcu10xl",
       "label": "",
       "color": "#555555"
     },
     {
-      "id": "l_mxrn3sothic",
-      "from": "e_mxrn3sotain",
-      "to": "e_mxrn3sotcf8",
+      "id": "l_mxrvtgcv1mzt",
+      "from": "e_mxrvtgcuuag",
+      "to": "e_mxrvtgcu10xl",
       "label": "",
       "color": "#555555"
     }
@@ -224,35 +714,35 @@
   },
   "views": [
     {
-      "id": "v_mxrp67bs1fh",
+      "id": "v_mxrvtgcw1spz",
       "name": "Overview",
       "start": "1962-10-12 00:00",
-      "end": "1962-11-02 00:00",
+      "end": "1962-11-03 00:00",
       "scroll": 0
     },
     {
-      "id": "v_mxrp67bs296",
+      "id": "v_mxrvtgcw1tez",
       "name": "Discovery and ExComm",
       "start": "1962-10-13 00:00",
       "end": "1962-10-24 00:00",
       "scroll": 0
     },
     {
-      "id": "v_mxrp67bs39d",
+      "id": "v_mxrvtgcw1up2",
       "name": "Public crisis and quarantine",
       "start": "1962-10-21 12:00",
       "end": "1962-10-26 00:00",
       "scroll": 0
     },
     {
-      "id": "v_mxrp67bs4fc",
+      "id": "v_mxrvtgcw1vh8",
       "name": "Black Saturday",
       "start": "1962-10-26 06:00",
       "end": "1962-10-28 18:00",
       "scroll": 0
     },
     {
-      "id": "v_mxrp67bs51y",
+      "id": "v_mxrvtgcw1wae",
       "name": "Resolution and end of quarantine",
       "start": "1962-10-25 00:00",
       "end": "1962-11-22 00:00",
@@ -261,6 +751,6 @@
   ],
   "view": {
     "start": "1962-10-12 00:00",
-    "end": "1962-11-02 00:00"
+    "end": "1962-11-03 00:00"
   }
 }
