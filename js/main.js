@@ -262,7 +262,7 @@
           '<div class="gh-line"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + '>' +
           '<button class="gh-chev" data-act="toggle" data-tip="' + (open ? 'Collapse group' : 'Expand group') + '" data-key="Alt+click: all groups" aria-expanded="' + open + '" aria-label="' + (open ? 'Collapse group' : 'Expand group') + '">' + I(open ? 'down' : 'next', 14) + '</button>' +
           '<span class="gh-chip"></span>' +
-          '<div class="gh-name" title="' + esc(g.name) + '&#10;Drag to move the group, double-click to rename">' + esc(g.name) + '</div>' +
+          '<div class="gh-name" tabindex="0" role="button" aria-pressed="' + gsel + '" title="' + esc(g.name) + '&#10;Drag to move the group, double-click or F2 to rename">' + esc(g.name) + '</div>' +
           (open ? '' : '<span class="gh-count" data-tip="' + cnt + (cnt === 1 ? ' row' : ' rows') + ' in this group">' + cnt + '</span>') +
           '</div></div>';
       }
@@ -275,14 +275,28 @@
       return '<div class="rh' + (odd ? ' alt' : '') + (sel ? ' sel' : '') + (r.group ? ' in-group' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px' + (r.group ? ';--g:' + r.group.color : '') + '">' +
         '<label class="rh-chip" style="background:' + row.color + '" data-tip="Row colour">' +
         '<input type="color" value="' + row.color + '" tabindex="-1" style="opacity:0;width:0;height:0;border:0;padding:0;position:absolute"></label>' +
-        '<div class="rh-name"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder (also into or out of a group), double-click to rename, Ctrl+click to select several">' + esc(row.name) + '</div>' +
+        '<div class="rh-name" tabindex="0" role="button" aria-pressed="' + sel + '"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder (also into or out of a group), double-click or F2 to rename, Ctrl+click to select several">' + esc(row.name) + '</div>' +
         '<div class="rh-tools">' +
         '<button data-act="up" data-tip="Move row up"' + (first ? ' disabled' : '') + ' aria-label="Move row up">' + I('up', 15) + '</button>' +
         '<button data-act="down" data-tip="Move row down"' + (last ? ' disabled' : '') + ' aria-label="Move row down">' + I('down', 15) + '</button>' +
         '<button data-act="del" class="danger" data-tip="Delete row and its events" aria-label="Delete row">' + I('trash', 15) + '</button>' +
         '</div></div>';
     }).join('');
-    if (html !== headersHTML) { headersHTML = html; els.headers.innerHTML = html; }
+    if (html !== headersHTML) {
+      // the rebuild must not drop the keyboard focus (a row name or one of its tools)
+      var fa = document.activeElement, keep = null;
+      if (fa && fa !== els.headers && els.headers.contains(fa)) {
+        var hd = fa.closest('[data-row], [data-group]');
+        if (hd) keep = { hd: hd.hasAttribute('data-row') ? '[data-row="' + hd.getAttribute('data-row') + '"]' : '[data-group="' + hd.getAttribute('data-group') + '"]', act: fa.getAttribute('data-act') };
+      }
+      headersHTML = html; els.headers.innerHTML = html;
+      if (keep) {
+        // the name first: its focus shows the row's tools, which can take the focus only then
+        var nm = els.headers.querySelector(keep.hd + ' [tabindex="0"]'), tb = keep.act && els.headers.querySelector(keep.hd + ' [data-act="' + keep.act + '"]');
+        if (nm) nm.focus({ preventScroll: true });
+        if (tb && !tb.disabled) tb.focus({ preventScroll: true });
+      }
+    }
     // the body svg must be at least as tall as the scroller; headers follow lay.height
     els.headers.style.minHeight = lay.height + 'px';
   }
@@ -459,6 +473,8 @@
     var row;
     app.store.change('Add row', function (d) { row = M.addRow(d); });
     app.select([row.id]);
+    // the table shows no row headers: name the row in the inspector there
+    if (app.mode === 'table') { app.focusLabel(); return; }
     app.renderNow();
     app.startRename(row.id);
   };
@@ -581,10 +597,28 @@
         app.sel = new Set();
         app.fit();
         var msg = 'Imported ' + res.added + ' event' + (res.added === 1 ? '' : 's') + (res.skipped ? ', skipped ' + res.skipped : '');
-        ui.toast(msg, { timeout: 6000, title: (res.errors || []).slice(0, 12).join('\n') });
+        var errs = res.errors || [], after = app.store.stateId();
+        // Undo only takes back the import itself, not edits made since
+        var undo = function () {
+          if (app.store.stateId() === after) cmd.undo();
+          else ui.toast('Changed since the import: undo step by step (Ctrl+Z)');
+        };
+        var acts = [{ label: 'Undo', onClick: undo }];
+        // problems stay on screen until dismissed; Details lists them (and still offers Undo)
+        if (errs.length) acts.unshift({ label: 'Details', onClick: function () { importDetails(msg, errs, undo); } });
+        if (errs.length) acts.push({ label: 'OK', quiet: true });
+        ui.toast(msg, { timeout: errs.length ? 0 : 8000, actions: acts });
       });
     }).catch(report);
   };
+
+  /** The import's problems (line by line) in a dialog, with Undo. */
+  function importDetails(msg, errs, undo) {
+    var list = TL.ui.el('ul', 'import-errors', errs.map(function (e) { return '<li>' + TL.render.esc(e) + '</li>'; }).join('') +
+      (errs.length >= 20 ? '<li>…</li>' : ''));
+    ui.modal({ title: msg, body: list, buttons: [{ label: 'Undo import', value: 'undo' }, { label: 'OK', primary: true, value: 'ok' }] })
+      .then(function (v) { if (v === 'undo') undo(); });
+  }
 
   function exportView() {
     return { start: app.view.start, msPerPx: app.view.msPerPx, width: app.view.width };

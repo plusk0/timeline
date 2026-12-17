@@ -122,7 +122,7 @@
     btns.zoomOut.setAttribute('data-tip', tight ? 'Zoom out (' + zoomEl.textContent + ' visible)' : 'Zoom out');
     btns.zoomIn.setAttribute('data-tip', tight ? 'Zoom in (' + zoomEl.textContent + ' visible)' : 'Zoom in');
     var step = SNAP_SHORT[app.snapSetting] || '';
-    if (snapSel.textContent !== step) snapSel.textContent = step;
+    if (snapSel.textContent !== step) { snapSel.textContent = step; requestAnimationFrame(fit); }   // the label changes the width
     snapSel.hidden = !step;
     snapWrap.classList.toggle('has-label', !!step);
     snapWrap.classList.toggle('snap-off', app.snapSetting === 'off');
@@ -139,13 +139,20 @@
   }
 
   /** Narrow window: when the tools do not fit (e.g. with the search open) or squeeze the title
-   *  below 300 px, the zoom readout goes (the zoom buttons' tooltips carry the visible span then). */
+   *  below 300 px, the zoom readout goes (the zoom buttons' tooltips carry the visible span then).
+   *  If the top bar still overflows (1024 px with a filter), separators go and buttons narrow, so
+   *  Present and the inspector toggle at the right end stay on screen. The toolbar does not shrink
+   *  (the title gives way), so the overflow shows on the top bar. */
   function fit() {
-    var bar = document.getElementById('toolbar'), title = document.getElementById('titleInput');
+    var bar = document.getElementById('toolbar'), top = document.getElementById('topbar'), title = document.getElementById('titleInput');
     if (!bar || !built) return;
-    bar.classList.remove('tight');
+    var over = function () { return bar.scrollWidth > bar.clientWidth + 1 || (top && top.scrollWidth > top.clientWidth + 1); };
+    bar.classList.remove('tight', 'tighter');
     var squeezed = title && title.clientWidth < Math.min(title.scrollWidth, 300);
-    bar.classList.toggle('tight', bar.scrollWidth > bar.clientWidth + 1 || !!squeezed);
+    if (over() || squeezed) {
+      bar.classList.add('tight');
+      if (over()) bar.classList.add('tighter');
+    }
     update();
   }
   window.addEventListener('resize', function () { requestAnimationFrame(fit); });

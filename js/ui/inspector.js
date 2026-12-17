@@ -37,7 +37,14 @@
     if (!opts.multiline) inp.type = 'text';
     inp.spellcheck = !!opts.spell;
     if (opts.tip) inp.setAttribute('data-tip', opts.tip);
-    refresh(function () { if (document.activeElement !== inp) { inp.value = get(); inp.classList.remove('invalid'); } });
+    var shown = null;
+    refresh(function () {
+      if (document.activeElement === inp) return;
+      var v = get();
+      // rejected text stays, marked, until it is fixed, reverted (Esc) or the value changes elsewhere
+      if (inp.classList.contains('invalid') && v === shown) return;
+      shown = v; inp.value = v; inp.classList.remove('invalid');
+    });
     inp.addEventListener('change', function () { set(inp.value); });
     inp.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { inp.value = get(); inp.classList.remove('invalid'); inp.blur(); e.stopPropagation(); }
@@ -53,7 +60,7 @@
       v = v.trim();
       if (!v && allowEmpty) { inp.classList.remove('invalid'); set(null); return; }
       var t = T.parse(v);
-      if (t == null) { inp.classList.add('invalid'); return; }
+      if (t == null) { inp.classList.add('invalid'); TL.ui.toast('Not a date. Use YYYY-MM-DD HH:MM, DD.MM.YYYY, YYYY-MM or YYYY'); return; }
       inp.classList.remove('invalid');
       set(t);
     }, { tip: 'YYYY-MM-DD HH:MM, DD.MM.YYYY, YYYY-MM or YYYY' });
@@ -135,7 +142,10 @@
       if (x.tip) { b.setAttribute('data-tip', x.tip); b.setAttribute('aria-label', x.tip); }
       if (x.key) b.setAttribute('data-key', x.key);
       b.onclick = x.onClick;
-      if (x.disabled) b.disabled = true;
+      // disabled / hidden may be functions: re-checked on every refresh (e.g. after a move)
+      if (typeof x.disabled === 'function') refresh(function () { b.disabled = !!x.disabled(); });
+      else if (x.disabled) b.disabled = true;
+      if (typeof x.hidden === 'function') refresh(function () { b.hidden = !!x.hidden(); });
       a.appendChild(b);
     });
     return a;
@@ -408,10 +418,13 @@
       cnt.textContent = n + (n === 1 ? ' event' : ' events');
     });
     frag.appendChild(field('Contents', cnt));
-    var mv = rowMoves(id);
+    var move = function (delta) {
+      var mv = rowMoves(id);
+      if (delta < 0 ? mv.up : mv.down) app().store.change('Move row', function (d) { M.moveRow(d, id, delta); });
+    };
     frag.appendChild(actions([
-      { icon: 'up', tip: 'Move row up', disabled: !mv.up, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, -1); }); } },
-      { icon: 'down', tip: 'Move row down', disabled: !mv.down, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, 1); }); } },
+      { icon: 'up', tip: 'Move row up', disabled: function () { return !rowMoves(id).up; }, onClick: function () { move(-1); } },
+      { icon: 'down', tip: 'Move row down', disabled: function () { return !rowMoves(id).down; }, onClick: function () { move(1); } },
       'grow', deleteBtn()
     ]));
     return frag;
@@ -555,10 +568,15 @@
       cnt.textContent = rows.length + (rows.length === 1 ? ' row, ' : ' rows, ') + n + (n === 1 ? ' event' : ' events');
     });
     frag.appendChild(field('Contents', cnt));
-    var bl = M.blocks(app().store.doc), bi = bl.findIndex(function (b) { return b.group && b.group.id === id; });
+    /** Whether the group can move up (delta -1) or down (1) among the display blocks. */
+    var canMove = function (delta) {
+      var bl = M.blocks(app().store.doc), bi = bl.findIndex(function (b) { return b.group && b.group.id === id; });
+      return bi >= 0 && (delta < 0 ? bi > 0 : bi < bl.length - 1);
+    };
+    var move = function (delta) { if (canMove(delta)) app().store.change('Move group', function (d) { M.moveGroup(d, id, delta); }); };
     frag.appendChild(actions([
-      { icon: 'up', tip: 'Move group up', disabled: bi <= 0, onClick: function () { app().store.change('Move group', function (d) { M.moveGroup(d, id, -1); }); } },
-      { icon: 'down', tip: 'Move group down', disabled: bi >= bl.length - 1, onClick: function () { app().store.change('Move group', function (d) { M.moveGroup(d, id, 1); }); } },
+      { icon: 'up', tip: 'Move group up', disabled: function () { return !canMove(-1); }, onClick: function () { move(-1); } },
+      { icon: 'down', tip: 'Move group down', disabled: function () { return !canMove(1); }, onClick: function () { move(1); } },
       { icon: 'ungroup', label: 'Ungroup', tip: 'Dissolve the group, keep its rows', onClick: function () {
         app().store.change('Ungroup', function (d) { M.ungroup(d, id); });
       } },
@@ -583,15 +601,17 @@
     var frag = document.createDocumentFragment();
     frag.appendChild(el('div', 'insp-count', ids.length + ' rows selected'));
     frag.appendChild(field('Group', groupSelect(ids)));
-    var gids = ids.map(function (id) { var r = live(id); return r && r.groupId; });
-    var inOne = gids[0] && gids.every(function (g) { return g === gids[0]; });
+    var inOne = function () {
+      var gids = ids.map(function (id) { var r = live(id); return r && r.groupId; });
+      return !!gids[0] && gids.every(function (g) { return g === gids[0]; });
+    };
     frag.appendChild(actions([
       { icon: 'group', label: 'Group rows', tip: 'Put the selected rows into a new group', onClick: function () { TL.app.cmd.groupRows(ids); } },
-      inOne ? { icon: 'ungroup', tip: 'Remove from the group', onClick: function () {
-        app().store.change('Remove from group', function (d) { ids.forEach(function (id) { M.setRowGroup(d, id, null); }); });
-      } } : 'grow',
+      { icon: 'ungroup', tip: 'Remove from the group', hidden: function () { return !inOne(); }, onClick: function () {
+        if (inOne()) app().store.change('Remove from group', function (d) { ids.forEach(function (id) { M.setRowGroup(d, id, null); }); });
+      } },
       'grow', deleteBtn()
-    ].filter(function (x, i, a) { return !(x === 'grow' && a[i - 1] === 'grow'); })));
+    ]));
     return frag;
   }
 

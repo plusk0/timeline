@@ -743,3 +743,33 @@ test("typed edits that move an event stop at the ends of the representable time 
   assert.equal(q.end, time.MAX_T);
   assert.equal(q.end - q.start, 100 * D);
 });
+
+test("search Enter: steps through the matches in time order, wrapping; Shift+Enter goes back", () => {
+  const evs = [{ id: "c", start: 30 }, { id: "a", start: 10 }, { id: "b", start: 10 }, { id: "d", start: 50 }];
+  const step = (cur, dir) => { const e = filter.stepMatch(evs, cur, dir); return e && e.id; };
+  assert.equal(step(null, 1), "a", "nothing selected: the first match");
+  assert.equal(step(null, -1), "d", "Shift+Enter with nothing selected: the last match");
+  assert.equal(step(evs[1], 1), "b", "same start: by id");
+  assert.equal(step(evs[2], 1), "c");
+  assert.equal(step(evs[3], 1), "a", "wraps around at the end");
+  assert.equal(step(evs[1], -1), "d", "and at the start");
+  assert.equal(step({ id: "x", start: 40 }, 1), "d", "from an event that does not match: the next one after it");
+  assert.equal(step({ id: "x", start: 40 }, -1), "c");
+  assert.equal(step({ id: "x", start: 60 }, 1), "a");
+  assert.equal(filter.stepMatch([], null, 1), null);
+});
+
+test("render: links and the link handle carry tooltips in the live view, not in exports", () => {
+  const doc = doc2();
+  const [r1, r2] = doc.rows;
+  const a = model.addEvent(doc, { rowId: r1.id, start: 0, end: 2 * H, label: "Cause" });
+  const b = model.addEvent(doc, { rowId: r2.id, start: 5 * H, end: 6 * H, label: "Effect <1>" });
+  const l = model.addLink(doc, a.id, b.id);
+  model.update(doc, l.id, { label: "leads to" });
+  const lay = layout.compute(doc, view);
+  const ctx = (live) => ({ doc, lay, view, height: lay.height, sel: new Set([a.id]), live, handleFor: live ? a.id : null });
+  const svg = render.body(ctx(true));
+  assert.ok(svg.includes("<title>Cause → Effect &lt;1&gt;\nleads to</title>"), "link: from → to and its label, escaped");
+  assert.match(svg, /class="link-handle">[^]*?<title>Drag to another event to link<\/title><\/g>/);
+  assert.doesNotMatch(render.body(ctx(false)), /→|Drag to another/, "exports stay without them");
+});

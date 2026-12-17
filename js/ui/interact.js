@@ -567,6 +567,31 @@
     if (a === 'up' || a === 'down') app.store.change('Move row', function (d) { M.moveRow(d, id, a === 'up' ? -1 : 1); });
     if (a === 'del') { app.sel = new Set([id]); app.cmd.deleteSel(); }
   }
+  /** Keyboard on a row or group name: Enter/Space selects (Ctrl: adds), F2 renames, Delete deletes
+   *  (a group is dissolved, as with the Delete key elsewhere). Tab reaches the row's tools. */
+  function onHeaderKey(e) {
+    if (app.presenting || !e.target.matches || !e.target.matches('.rh-name, .gh-name')) return;
+    var hd = e.target.closest('[data-row], [data-group]');
+    var id = hd.getAttribute('data-row') || hd.getAttribute('data-group'), isRow = hd.hasAttribute('data-row');
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) app.select([id], true); else app.select([id]);
+      if (isRow) app.rowAnchor = id;
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      app.startRename(id);
+    } else if (e.key === 'Delete') {
+      e.preventDefault(); e.stopPropagation();
+      var names = Array.prototype.slice.call(els.headers.querySelectorAll('.rh-name, .gh-name')), i = names.indexOf(e.target);
+      var nb = names[i + 1] || names[i - 1], nk = nb && nb.closest('[data-row], [data-group]');
+      nk = nk && (nk.hasAttribute('data-row') ? '[data-row="' + nk.getAttribute('data-row') + '"]' : '[data-group="' + nk.getAttribute('data-group') + '"]');
+      app.sel = new Set([id]);
+      app.cmd.deleteSel();
+      app.renderNow();
+      var to = nk && els.headers.querySelector(nk + ' [tabindex="0"]');
+      if (to) to.focus();
+    }
+  }
   function onHeaderColour(e) {
     if (e.target.type !== 'color') return;
     var id = e.target.closest('.rh').getAttribute('data-row');
@@ -642,6 +667,7 @@
     els.headers.addEventListener('pointerdown', onHeaderDown);
     els.headers.addEventListener('click', onHeaderClick);
     els.headers.addEventListener('change', onHeaderColour);
+    els.headers.addEventListener('keydown', onHeaderKey);
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKeyUp);
     // middle-click autoscroll would fight with panning

@@ -80,6 +80,21 @@
     var f = current(), evs = app.store.doc.events;
     return f ? evs.filter(f.match) : evs.slice();
   }
+  /** Enter in the search field: the match after `cur` (the selected event, or null for the first)
+   *  in time order, or before it with dir -1, wrapping around. From an event that does not match,
+   *  the nearest match in that direction. */
+  function stepMatch(events, cur, dir) {
+    var by = function (a, b) { return (a.start - b.start) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
+    var m = events.slice().sort(by), n = m.length, k;
+    if (!n) return null;
+    if (!cur) return dir < 0 ? m[n - 1] : m[0];
+    for (k = 0; k < n; k++) if (m[k].id === cur.id) return m[(k + (dir < 0 ? -1 : 1) + n) % n];
+    if (dir < 0) { for (k = n - 1; k >= 0; k--) if (by(m[k], cur) < 0) return m[k]; return m[n - 1]; }
+    for (k = 0; k < n; k++) if (by(m[k], cur) > 0) return m[k];
+    return m[0];
+  }
+  var stepKey = null;   // the filter of the last Enter: a new query starts again at the first match
+
   function changed() {
     version++;
     cached = null;
@@ -131,6 +146,8 @@
     input.spellcheck = false;
     input.placeholder = 'Search';
     input.setAttribute('aria-label', 'Search events');
+    input.setAttribute('data-tip', 'Search events');
+    input.setAttribute('data-key', 'Enter: next match  ·  Shift+Enter: previous');
     count = TL.ui.el('span', 'find-count');
     xBtn = TL.ui.el('button', 'find-x', I('close', 14));
     xBtn.type = 'button';
@@ -152,9 +169,12 @@
         escape();
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        // Enter: go to the first match (table: select it; timeline: select and show it)
-        var m = visibleEvents().sort(function (a, b) { return a.start - b.start; });
-        if (m.length) app.reveal(m[0].id);
+        // Enter: go to the next match (table: select it; timeline: select and show it)
+        var f = state(), key = f.q + '\u0000' + f.tags.join('\u0001') + '\u0000' + f.hide, sel = app.selected();
+        var cur = key === stepKey && sel.length === 1 && sel[0].kind === 'event' ? sel[0].item : null;
+        stepKey = key;
+        var next = stepMatch(visibleEvents(), cur, e.shiftKey ? -1 : 1);
+        if (next) app.reveal(next.id);
       }
     });
     input.addEventListener('blur', function () {
@@ -227,7 +247,8 @@
       if (!pop) return;
       document.addEventListener('pointerdown', outside, true);
       document.addEventListener('keydown', onPopKey, true);
-      var first = pop.querySelector('button');
+      // a tag or the Dim/Hide choice, never Clear (Enter right away would drop the filter)
+      var first = pop.querySelector('.chip') || pop.querySelector('.seg button.on');
       if (first) first.focus();
     });
     syncUI();
@@ -303,7 +324,7 @@
   function reset() { app.filter.q = ''; app.filter.tags = []; if (input) input.value = ''; open = false; closePop(); changed(); }
 
   TL.filter = {
-    fold: fold, words: words, active: active, matcher: matcher, tagCounts: tagCounts,
+    fold: fold, words: words, active: active, matcher: matcher, tagCounts: tagCounts, stepMatch: stepMatch,
     init: init, build: build, current: current, visibleEvents: visibleEvents, set: set, clear: clear,
     toggleTag: toggleTag, focus: focus, reset: reset, sync: syncUI, isActive: function () { return active(app.filter); },
     isOpen: function () { return !!pop; }, close: closePop

@@ -92,6 +92,8 @@
     this._emit("change");
   };
 
+  /** Id of the current document state (changes with every edit, undo and redo). */
+  Store.prototype.stateId = function () { return this._state; };
   Store.prototype.canUndo = function () { return this._undo.length > 0; };
   Store.prototype.canRedo = function () { return this._redo.length > 0; };
   Store.prototype.undoLabel = function () { var u = this._undo[this._undo.length - 1]; return u ? u.label : ""; };

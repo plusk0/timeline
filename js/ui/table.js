@@ -37,6 +37,12 @@
     { key: 'act', cls: 'c-act', label: '', w: 40 }
   ];
 
+  var FIELD_NAMES = { label: 'Label', start: 'Start', end: 'End', tags: 'Tags', notes: 'Notes' };
+  var BAD_TIME = 'Not a date. Use YYYY-MM-DD HH:MM, DD.MM.YYYY, YYYY-MM or YYYY';
+  /* Start/end text that did not parse, by event id + field: kept (marked) when the lines are
+   * redrawn, as long as the event's value is still the one the field showed. */
+  var bad = Object.create(null);
+
   // ---- pure helpers -----------------------------------------------------------------------------
   /** "−2 d / +1 d": how much earlier the start and how much later the end may be ('' if certain). */
   function uncText(ev) {
@@ -117,7 +123,9 @@
     var unc = uncText(ev);
     var tags = (ev.tags || []).join(', ');
     var input = function (field, value, extra) {
-      return '<input type="text" class="tv-in" data-f="' + field + '" value="' + esc(value) + '" spellcheck="' + (field === 'label' || field === 'notes') + '"' + (extra || '') + '>';
+      // accessible name: the column, and for the other columns the event it belongs to
+      var name = FIELD_NAMES[field] + (field !== 'label' && ev.label ? ', ' + ev.label : '');
+      return '<input type="text" class="tv-in" data-f="' + field + '" value="' + esc(value) + '" aria-label="' + esc(name) + '" spellcheck="' + (field === 'label' || field === 'notes') + '"' + (extra || '') + '>';
     };
     return '<tr data-id="' + ev.id + '" class="' + (app.sel.has(ev.id) ? 'sel' : '') + (dim ? ' dim' : '') + '">' +
       '<td class="c-sw"><span class="tv-sw' + (moment ? ' moment' : '') + '" style="background:' + c + '"></span></td>' +
@@ -227,10 +235,19 @@
       if (!h || h === rowH) break;
       rowH = h; r = range();
     }
+    Object.keys(bad).forEach(function (k) {
+      var b = bad[k], inp = tbody.querySelector('tr[data-id="' + b.id + '"] [data-f="' + b.f + '"]');
+      if (!inp) return;
+      if (inp.defaultValue !== b.base) { delete bad[k]; return; }   // changed elsewhere meanwhile
+      inp.value = b.v; inp.classList.add('invalid');
+    });
     if (keep) {
       var inp = tbody.querySelector('tr[data-id="' + keep.id + '"] [data-f="' + keep.f + '"]');
       if (inp) {
-        if (keep.dirty) inp.value = keep.v;
+        if (keep.dirty) {
+          inp.value = keep.v;
+          if (keep.f === 'start' || keep.f === 'end') inp.classList.toggle('invalid', !timeOk(keep.v, keep.f === 'end'));
+        }
         inp.focus();
         try { inp.setSelectionRange(keep.s, keep.e); } catch (_) { /* ignore */ }
       }
@@ -308,8 +325,15 @@
       else inp.value = tags.join(', ');
     } else if (f === 'start' || f === 'end') {
       v = v.trim();
-      if (!timeOk(v, f === 'end')) { inp.classList.add('invalid'); return false; }
+      if (!timeOk(v, f === 'end')) {
+        var was = bad[id + ' ' + f];
+        if (!was || was.v !== inp.value) TL.ui.toast(BAD_TIME);   // once per typed text (Enter, then blur)
+        inp.classList.add('invalid');
+        bad[id + ' ' + f] = { id: id, f: f, v: inp.value, base: inp.defaultValue };
+        return false;
+      }
       inp.classList.remove('invalid');
+      delete bad[id + ' ' + f];
       var t = v ? T.parse(v) : null;
       if (f === 'start' && t !== ev.start) patch = TL.inspector.editStart(ev, t);
       if (f === 'end' && t !== ev.end) patch = TL.inspector.editEnd(ev, t);
@@ -335,6 +359,7 @@
     if (e.key === 'Escape') {
       e.preventDefault(); e.stopPropagation();
       inp.value = inp.defaultValue; inp.classList.remove('invalid'); inp.blur();
+      delete bad[inp.closest('tr').getAttribute('data-id') + ' ' + f];
     } else if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       var id = inp.closest('tr').getAttribute('data-id');

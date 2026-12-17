@@ -206,6 +206,7 @@
     listEl.addEventListener('pointerdown', onListDown);
     listEl.addEventListener('click', onListClick);
     listEl.addEventListener('dblclick', onListDbl);
+    listEl.addEventListener('keydown', onListKey);
     setTimeout(function () {
       if (!pop) return;
       document.addEventListener('pointerdown', outside, true);
@@ -214,6 +215,9 @@
     shownKey = null;
     refresh(true);
     place();
+    // focus into the list (the active view, else the first), as the other popovers do
+    var f = listEl.querySelector('.vp-item.on .vp-text') || listEl.querySelector('.vp-text') || listEl.querySelector('button');
+    if (f) f.focus();
     app.invalidate();
   }
   function close() {
@@ -257,6 +261,11 @@
     var key = views.map(function (v) { return v.id + '|' + v.name + '|' + v.start + '|' + v.end; }).join('\n');
     if (force || key !== shownKey) {
       shownKey = key;
+      // keep the keyboard focus on the same item (and button) across the rebuild
+      var fa = document.activeElement, keep = null;
+      if (fa && listEl.contains(fa) && fa.closest('.vp-item')) {
+        keep = { id: fa.closest('.vp-item').getAttribute('data-view'), act: fa.getAttribute('data-act') };
+      }
       if (!views.length) {
         listEl.innerHTML = '<div class="vp-empty">No saved views yet</div>';
         var b = TL.ui.el('button', 'btn', I('viewAdd', 16) + 'Save current view');
@@ -271,7 +280,8 @@
           var range = rangeText(v.start, v.end);
           return '<div class="vp-item" data-view="' + v.id + '">' +
             '<span class="vp-num"' + (i < 9 ? ' data-tip="Jump here" data-key="' + (i + 1) + '"' : '') + '>' + (i + 1) + '</span>' +
-            '<div class="vp-text"><div class="vp-name" title="' + esc(v.name) + '&#10;Double-click to rename, drag to reorder">' + esc(v.name) + '</div>' +
+            '<div class="vp-text" tabindex="0" role="button" aria-label="' + esc((i + 1) + ': ' + v.name) + '">' +
+            '<div class="vp-name" title="' + esc(v.name) + '&#10;Double-click or F2 to rename, drag to reorder">' + esc(v.name) + '</div>' +
             (range === v.name ? '' : '<div class="vp-range">' + esc(range) + '</div>') + '</div>' +
             '<div class="vp-tools">' +
             '<button data-act="cap" data-tip="Update to the current view" aria-label="Update to the current view">' + I('capture', 15) + '</button>' +
@@ -280,6 +290,13 @@
             '<button data-act="del" class="danger" data-tip="Delete view" aria-label="Delete view">' + I('trash', 15) + '</button>' +
             '</div></div>';
         }).join('');
+      }
+      if (keep) {
+        var it = listEl.querySelector('[data-view="' + keep.id + '"]');
+        // the name first: its focus shows the item's tools, which can take the focus only then
+        if (it) it.querySelector('.vp-text').focus();
+        var tb = it && keep.act && it.querySelector('[data-act="' + keep.act + '"]:not([disabled])');
+        if (tb) tb.focus();
       }
       place();
     }
@@ -301,6 +318,23 @@
     if (a === 'up') move(id, -1);
     if (a === 'down') move(id, 1);
     if (a === 'del') remove(id);
+  }
+  /** Keyboard on an item: Enter or Space jumps to it, F2 renames it, Delete deletes it. */
+  function onListKey(e) {
+    var id = itemOf(e);
+    if (!id || !e.target.classList.contains('vp-text')) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jumpTo(indexOf(id)); }
+    else if (e.key === 'F2') { e.preventDefault(); startRename(id); }
+    else if (e.key === 'Delete') {
+      e.preventDefault(); e.stopPropagation();
+      // focus moves to the next item (or the previous one, or the head when none is left)
+      var it = listEl.querySelector('[data-view="' + id + '"]'), sib = it && (it.nextElementSibling || it.previousElementSibling);
+      var nid = sib && sib.getAttribute('data-view');
+      remove(id);
+      if (!pop) return;
+      var to = (nid && listEl.querySelector('[data-view="' + nid + '"] .vp-text')) || listEl.querySelector('button') || pop.querySelector('button');
+      if (to) to.focus();
+    }
   }
   function onListDbl(e) {
     var id = itemOf(e);

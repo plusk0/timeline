@@ -133,7 +133,7 @@
   ui.closeMenu = closeMenu;
 
   // ---- modal ---------------------------------------------------------------------------------
-  /** modal({title, sub, body: Element, buttons: [{label, primary, danger, value}]}) → Promise<value|null> */
+  /** modal({title, sub: text or Element, body: Element, buttons: [{label, primary, danger, value}]}) → Promise<value|null> */
   ui.modal = function (o) {
     return new Promise(function (resolve) {
       ui.modalOpen = true;
@@ -141,7 +141,8 @@
       var d = el('div', 'dialog');
       d.setAttribute('role', 'dialog');
       d.setAttribute('aria-modal', 'true');
-      var head = el('div', 'dialog-head', '<h2>' + esc(o.title) + '</h2>' + (o.sub ? '<span class="sub">' + esc(o.sub) + '</span>' : ''));
+      var head = el('div', 'dialog-head', '<h2>' + esc(o.title) + '</h2>' + (o.sub && typeof o.sub === 'string' ? '<span class="sub">' + esc(o.sub) + '</span>' : ''));
+      if (o.sub && typeof o.sub !== 'string') { o.sub.classList.add('sub'); head.appendChild(o.sub); }   // an element the caller updates
       var x = el('button', 'tbtn', TL.icons.get('close', 16));
       x.setAttribute('data-tip', 'Close'); x.setAttribute('data-key', 'Esc');
       x.setAttribute('aria-label', 'Close');
@@ -237,25 +238,54 @@
     cb.onchange = function () { hasHeader = cb.checked; fillSelects(); drawPreview(); };
 
     var wrap = el('div', 'preview-wrap');
+    var sub = el('span');
+    // time cells that will not parse: the start skips the line, the others are left empty
+    var TIMES = { start: 'Not a date: this line is skipped', end: 'Not a date: ignored', startMin: 'Not a date: ignored', endMax: 'Not a date: ignored' };
+    function badTime(v) { return v != null && String(v).trim() !== '' && TL.importer.cellTime(v) == null; }
+    function noStart(r) { return mapping.start >= 0 && TL.importer.cellTime(r[mapping.start]) == null; }
     function drawPreview() {
-      var mapped = {};
-      FIELDS.forEach(function (f) { if (mapping[f[0]] >= 0) mapped[mapping[f[0]]] = f[1]; });
+      var mapped = {}, timeTip = {};
+      FIELDS.forEach(function (f) {
+        if (mapping[f[0]] >= 0) { mapped[mapping[f[0]]] = f[1]; if (TIMES[f[0]] && !timeTip[mapping[f[0]]]) timeTip[mapping[f[0]]] = TIMES[f[0]]; }
+      });
       var h = '<table class="preview"><thead><tr>';
       for (var i = 0; i < cols; i++) h += '<th>' + esc(mapped[i] ? mapped[i] : (hasHeader && header[i] ? header[i] : colName(i))) + '</th>';
       h += '</tr></thead><tbody>';
-      table.slice(0, 8).forEach(function (r, ri) {
-        h += '<tr' + (ri === 0 && hasHeader ? ' class="is-header"' : '') + '>';
-        for (var i = 0; i < cols; i++) h += '<td' + (mapped[i] ? ' class="mapped"' : '') + '>' + esc(r[i] == null ? '' : r[i]) + '</td>';
+      var first = hasHeader ? 1 : 0, si = mapping.start;
+      // lines the import skips (no valid start) are shown even past the first 8
+      var shown = [];
+      table.forEach(function (r, ri) { if (ri < 8 || (ri >= first && noStart(r) && shown.length < 20)) shown.push(ri); });
+      shown.forEach(function (ri, k) {
+        var r = table[ri], head = ri === 0 && hasHeader, skip = !head && noStart(r);
+        if (k > 0 && ri !== shown[k - 1] + 1) h += '<tr class="gap"><td colspan="' + cols + '">…</td></tr>';
+        h += '<tr' + (head ? ' class="is-header"' : skip ? ' class="skip"' : '') + '>';
+        for (var i = 0; i < cols; i++) {
+          var bad = !head && timeTip[i] && (badTime(r[i]) || (skip && i === si));
+          var tip = bad && !badTime(r[i]) ? 'No start: this line is skipped' : timeTip[i];
+          h += '<td' + (mapped[i] ? ' class="mapped' + (bad ? ' invalid' : '') + '"' : '') + (bad ? ' data-tip="' + esc(tip) + '"' : '') + '>' + esc(r[i] == null ? '' : r[i]) + '</td>';
+        }
         h += '</tr>';
       });
       wrap.innerHTML = h + '</tbody></table>';
+      drawSub();
+    }
+    /** "file.csv, 6 rows, 1 skipped": the count follows the header checkbox and the start column. */
+    function drawSub() {
+      var first = hasHeader ? 1 : 0, n = table.length - first, si = mapping.start, skipped = [];
+      for (var i = first; i < table.length; i++) if (noStart(table[i])) skipped.push(i + 1);
+      var h = (fileName ? esc(fileName) + ', ' : '') + n + (n === 1 ? ' row' : ' rows');
+      if (!(si >= 0)) h += ', <span class="sub-warn" data-tip="Choose the column with the start dates">no Start column</span>';
+      else if (skipped.length) {
+        h += ', <span class="sub-warn" data-tip="No valid start, not imported: line ' + skipped.slice(0, 12).join(', ') + (skipped.length > 12 ? ', …' : '') + '">' +
+          skipped.length + ' skipped</span>';
+      }
+      sub.innerHTML = h;
     }
     fillSelects(); drawPreview();
     root.appendChild(grid);
     root.appendChild(wrap);
-    var rows = table.length - (hasHeader ? 1 : 0);
     return ui.modal({
-      title: 'Import events', sub: (fileName || '') + '  ' + rows + ' rows',
+      title: 'Import events', sub: sub,
       body: root, footLeft: chk,
       buttons: [{ label: 'Cancel', value: null }, { label: 'Import', primary: true, value: 'ok' }]
     }).then(function (v) {

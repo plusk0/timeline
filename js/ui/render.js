@@ -415,11 +415,12 @@
       if (ctx.live) g += '<path d="' + r.d + '" fill="none" stroke="transparent" stroke-width="9"/>';
       g += '<path d="' + r.d + '" fill="none" stroke="' + color + '" stroke-width="' + (isSel ? 2 : 1.4) + '" stroke-opacity="' + (isSel ? 1 : 0.85) + '" pointer-events="none"/>' +
         '<path d="' + r.head + '" fill="' + color + '" pointer-events="none"/>';
-      g += '</g>';
+      var tip = ctx.live ? '<title>' + esc((a.ev ? a.ev.label : '') + ' → ' + (b.ev ? b.ev.label : '') + (l.label ? '\n' + l.label : '')) + '</title>' : '';
+      g += tip + '</g>';
       linkOut.push(g);
       if (l.label) {
         // labels go above the events (white halo), the lines below them
-        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"' + ldim + '><text x="' + n(r.mx) + '" y="' + n(r.my + C.LINK_SIZE * 0.32) + '" font-size="' + C.LINK_SIZE + '" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text></g>');
+        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"' + ldim + '><text x="' + n(r.mx) + '" y="' + n(r.my + C.LINK_SIZE * 0.32) + '" font-size="' + C.LINK_SIZE + '" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text>' + tip + '</g>');
       }
     });
 
@@ -437,7 +438,8 @@
       out.push('<g data-id="' + hb.ev.id + '" data-kind="event" data-part="handle" class="link-handle">' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="9" fill="transparent"/>' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="5" fill="#ffffff" stroke="' + ACCENT + '" stroke-width="1.75"/>' +
-        '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="1.8" fill="' + ACCENT + '"/></g>');
+        '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="1.8" fill="' + ACCENT + '"/>' +
+        '<title>Drag to another event to link</title></g>');
     }
     // drag handles at the ends of the uncertainty tails of the single selected event (live only)
     if (ctx.live && ctx.handleFor && boxes[ctx.handleFor] && !boxes[ctx.handleFor].mini) {
