@@ -5,10 +5,19 @@
   var G = typeof window !== "undefined" ? window : globalThis;
   var TL = G.TL = G.TL || {};
 
-  var LIMIT = 200;
+  var LIMIT = 200;              // undo steps for ordinary documents
+  var MIN_STEPS = 30;           // ... and at least this many for very large ones
+  var ITEM_BUDGET = 200000;     // items kept over all snapshots (~240 bytes each: about 50 MB)
   var clone = typeof structuredClone === "function"
     ? structuredClone
     : function (o) { return JSON.parse(JSON.stringify(o)); };
+
+  /** Number of items in a document (rough measure of a snapshot's size). */
+  function size(doc) {
+    var n = 0;
+    ["rows", "groups", "events", "phases", "spans", "links", "views"].forEach(function (k) { n += doc[k] ? doc[k].length : 0; });
+    return n;
+  }
 
   function Store(doc) {
     this.doc = doc;
@@ -39,7 +48,9 @@
 
   Store.prototype._push = function (snapshot, state, label) {
     this._undo.push({ doc: snapshot, state: state, label: label || "" });
-    if (this._undo.length > LIMIT) this._undo.shift();
+    // every step is a full copy: large documents keep fewer steps so the history stays bounded
+    var max = Math.max(MIN_STEPS, Math.min(LIMIT, Math.floor(ITEM_BUDGET / Math.max(1, size(snapshot)))));
+    if (this._undo.length > max) this._undo.splice(0, this._undo.length - max);
     this._redo = [];
     this._state = ++this._stateSeq;
     this._updateDirty();
@@ -132,5 +143,6 @@
     this._updateDirty();
   };
 
+  Store.LIMIT = LIMIT; Store.MIN_STEPS = MIN_STEPS; Store.ITEM_BUDGET = ITEM_BUDGET;
   TL.Store = Store;
 })();

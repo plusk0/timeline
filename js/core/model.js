@@ -85,7 +85,14 @@
   }
 
   function normalizeRange(o) {
+    o.start = time.clamp(o.start);
+    if (o.end != null) o.end = time.clamp(o.end);
     if (o.end != null && o.end < o.start) { var t = o.start; o.start = o.end; o.end = t; }
+  }
+
+  /** The part of `delta` that keeps every time in [lo, hi] inside the representable range. */
+  function clampShift(lo, hi, delta) {
+    return Math.max(time.MIN_T - lo, Math.min(time.MAX_T - hi, delta));
   }
 
   /** Tags: array or "a, b; c" string -> trimmed, de-duplicated (case-insensitive) array. */
@@ -104,7 +111,10 @@
   /** Range order plus uncertainty bounds: startMin must lie before start, endMax after the end
    *  (after start for milestones); otherwise the bound is dropped. */
   function normalizeEvent(ev) {
+    if (ev.end != null && ev.end !== ev.end) ev.end = null;    // NaN: no usable end
     normalizeRange(ev);
+    if (ev.startMin != null) ev.startMin = time.clamp(ev.startMin);
+    if (ev.endMax != null) ev.endMax = time.clamp(ev.endMax);
     if (ev.startMin != null && !(isFinite(ev.startMin) && ev.startMin < ev.start)) ev.startMin = null;
     var last = ev.end == null ? ev.start : ev.end;
     if (ev.endMax != null && !(isFinite(ev.endMax) && ev.endMax > last)) ev.endMax = null;
@@ -224,7 +234,7 @@
     var ph = {
       id: props.id || newId("p"),
       label: str(props.label, "Phase"),
-      time: props.time,
+      time: time.clamp(props.time),
       color: color(props.color) || "#555555",
       dash: props.dash == null ? true : !!props.dash
     };
@@ -240,11 +250,17 @@
       start: props.start,
       end: props.end,
       color: color(props.color) || "#ccbb44",
-      opacity: props.opacity == null ? 0.18 : Math.max(0, Math.min(1, +props.opacity))
+      opacity: opacity(props.opacity)
     };
     normalizeRange(sp);
     doc.spans.push(sp);
     return sp;
+  }
+
+  /** Span opacity 0..1; missing or not a number (e.g. from a hand-edited file) = the default 0.18. */
+  function opacity(v) {
+    var o = +v;
+    return v == null || !isFinite(o) ? 0.18 : Math.max(0, Math.min(1, o));
   }
 
   function addLink(doc, from, to, props) {
@@ -269,6 +285,17 @@
     return null;
   }
 
+  /** Map id -> { kind, item } over the whole document (the item find() would return). Build it once
+   *  per pass for many lookups; it is not kept up to date when the document changes. */
+  function index(doc) {
+    var m = new Map();
+    for (var kind in LISTS) {
+      var list = doc[LISTS[kind]];
+      for (var i = 0; i < list.length; i++) if (!m.has(list[i].id)) m.set(list[i].id, { kind: kind, item: list[i] });
+    }
+    return m;
+  }
+
   function update(doc, id, patch) {
     var f = find(doc, id);
     if (!f) return null;
@@ -281,6 +308,7 @@
     if (f.kind === "row" && "groupId" in patch) normalizeOrder(doc);
     if (f.kind === "group") it.collapsed = !!it.collapsed;
     if (f.kind === "span" && it.end == null) it.end = it.start;
+    if (f.kind === "phase") it.time = time.clamp(it.time);
     if (f.kind === "span") it.opacity = Math.max(0, Math.min(1, +it.opacity || 0));
     if (f.kind === "view") {
       normalizeRange(it);
@@ -378,10 +406,11 @@
 
   // ---- serialisation --------------------------------------------------------------------
 
-  function t2s(t) { return t == null ? null : time.format(t, "full"); }
+  function t2s(t) { return t == null || !isFinite(t) ? null : time.format(t, "full"); }
   function s2t(v) { return v == null || v === "" ? null : time.parse(v); }
 
-  function toJSON(doc) {
+  /** File JSON (indented); compact = no whitespace (autosave). */
+  function toJSON(doc, compact) {
     var out = {
       format: FORMAT_ID, version: VERSION, title: doc.title,
       rows: doc.rows.map(function (r) { return { id: r.id, name: r.name, color: r.color, groupId: r.groupId || null }; }),
@@ -400,7 +429,7 @@
       views: (doc.views || []).map(function (v) { return { id: v.id, name: v.name, start: t2s(v.start), end: t2s(v.end), scroll: v.scroll }; }),
       view: doc.view && isFinite(doc.view.start) && isFinite(doc.view.end) ? { start: t2s(doc.view.start), end: t2s(doc.view.end) } : null
     };
-    return JSON.stringify(out, null, 2);
+    return compact ? JSON.stringify(out) : JSON.stringify(out, null, 2);
   }
 
   function fromJSON(text) {
@@ -425,8 +454,9 @@
       if (remap[prefix] && raw && !(raw in remap[prefix])) remap[prefix][raw] = v;
       return v;
     }
+    function arr(v) { return Array.isArray(v) ? v : []; }   // optional lists of the wrong type are ignored
     function ref(kind, v) { v = v == null ? "" : String(v); return v in remap[kind] ? remap[kind][v] : null; }
-    (raw.groups || []).forEach(function (g) {
+    arr(raw.groups).forEach(function (g) {
       if (g) doc.groups.push({ id: id(g.id, "g"), name: str(g.name, "Group"), color: color(g.color) || "#5b6b7c", collapsed: !!g.collapsed });
     });
     raw.rows.forEach(function (r) { if (r) addRow(doc, { id: id(r.id, "r"), name: r.name, color: r.color, groupId: ref("g", r.groupId) }); });
@@ -443,19 +473,19 @@
       addEvent(doc, { id: id(e.id, "e"), rowId: rowId, label: e.label, start: start, end: s2t(e.end), color: e.color, notes: e.notes,
         tags: e.tags, startMin: s2t(e.startMin), endMax: s2t(e.endMax) });
     });
-    (raw.phases || []).forEach(function (p) {
+    arr(raw.phases).forEach(function (p) {
       var t = p && s2t(p.time);
       if (t != null) addPhase(doc, { id: id(p.id, "p"), label: p.label, time: t, color: p.color, dash: p.dash });
     });
-    (raw.spans || []).forEach(function (s) {
+    arr(raw.spans).forEach(function (s) {
       var a = s && s2t(s.start), b = s && s2t(s.end);
       if (a != null) addSpan(doc, { id: id(s.id, "s"), label: s.label, start: a, end: b == null ? a : b, color: s.color, opacity: s.opacity });
     });
-    (raw.links || []).forEach(function (l) {
+    arr(raw.links).forEach(function (l) {
       if (l) addLink(doc, ref("e", l.from), ref("e", l.to), { id: id(l.id, "l"), label: l.label, color: l.color });
     });
     doc.settings = normalizeSettings(raw.settings);
-    (raw.views || []).forEach(function (v) {
+    arr(raw.views).forEach(function (v) {
       var a = v && s2t(v.start), b = v && s2t(v.end);
       if (a != null && b != null && b > a) addView(doc, { id: id(v.id, "v"), name: v.name, start: a, end: b, scroll: v.scroll });
     });
@@ -469,10 +499,10 @@
   TL.model = {
     PALETTE: PALETTE, newId: newId, normalizeColor: color,
     createDocument: createDocument, addRow: addRow, addEvent: addEvent, addPhase: addPhase,
-    addSpan: addSpan, addLink: addLink, find: find, update: update, remove: remove,
+    addSpan: addSpan, addLink: addLink, find: find, index: index, update: update, remove: remove,
     SETTINGS: SETTINGS, SETTING_DEFAULTS: SETTING_DEFAULTS, defaultSettings: defaultSettings,
     normalizeSettings: normalizeSettings, setSettings: setSettings,
-    normalizeTags: normalizeTags, moveEvent: moveEvent, allTags: allTags,
+    normalizeTags: normalizeTags, moveEvent: moveEvent, clampShift: clampShift, allTags: allTags,
     addGroup: addGroup, setRowGroup: setRowGroup, ungroup: ungroup, normalizeOrder: normalizeOrder,
     blocks: blocks, moveGroup: moveGroup,
     moveRow: moveRow, addView: addView, moveView: moveView, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON

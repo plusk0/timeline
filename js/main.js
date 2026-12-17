@@ -93,9 +93,18 @@
   };
   app.visibleCenter = function () { return app.view.start + app.view.width * app.view.msPerPx / 2; };
 
-  /** Snap a time according to the setting (Alt disables). */
+  /** Snap a time according to the setting. Unsnapped (Alt, or snap off) it is still rounded to a
+   *  whole unit of at most one screen pixel (1 s, 1 min, …), so free placement gives no odd seconds.
+   *  The result stays inside the representable time range. */
+  var FREE_STEPS = [1000, 5000, 15000, T.MIN, 5 * T.MIN, 15 * T.MIN, T.HOUR, T.DAY];
   app.snap = function (ms, noSnap) {
-    return noSnap ? Math.round(ms) : T.snap(ms, app.snapSetting, app.view.msPerPx);
+    var t;
+    if (noSnap || app.snapSetting === 'off') {
+      var step = FREE_STEPS[0];
+      FREE_STEPS.forEach(function (s) { if (s <= app.view.msPerPx) step = s; });
+      t = Math.round(ms / step) * step;
+    } else t = T.snap(ms, app.snapSetting, app.view.msPerPx);
+    return T.clamp(isFinite(t) ? t : Math.round(ms));
   };
 
   // ---- selection --------------------------------------------------------------------------------
@@ -113,20 +122,28 @@
     }
     app.invalidate(true);
   };
+  /** find(id) for the current document; with many ids to look up, one pass builds an index first. */
+  function finder(n) {
+    var doc = app.store.doc;
+    if (n < 16) return function (id) { return M.find(doc, id); };
+    var ix = M.index(doc);
+    return function (id) { return ix.get(id) || null; };
+  }
   app.selected = function () {
-    var doc = app.store.doc, out = [];
-    app.sel.forEach(function (id) { var f = M.find(doc, id); if (f) out.push(f); });
+    var find = finder(app.sel.size), out = [];
+    app.sel.forEach(function (id) { var f = find(id); if (f) out.push(f); });
     return out;
   };
   function pruneSelection() {
-    var doc = app.store.doc, changed = false;
-    app.sel.forEach(function (id) { if (!M.find(doc, id)) { app.sel.delete(id); changed = true; } });
+    var doc = app.store.doc, changed = false, find = finder(app.sel.size);
+    app.sel.forEach(function (id) { if (!find(id)) { app.sel.delete(id); changed = true; } });
     if (app.linkFrom && !M.find(doc, app.linkFrom)) app.linkFrom = null;
     return changed;
   }
 
   // ---- rendering --------------------------------------------------------------------------------
   var frame = 0, inspectorDirty = false, topH = 0, clipY = null, headerKey = '';
+  var headersHTML = '';   // last row header markup: unchanged (pan, zoom) = not parsed again
   var FILL_MAX = 3;   // presentation: rows grow to at most this many times their natural height
   /** Schedule a render on the next animation frame. inspector=true forces an inspector rebuild. */
   app.invalidate = function (inspector) {
@@ -224,6 +241,7 @@
 
   function renderHeaders(lay) {
     if (app.renaming) {
+      headersHTML = '';   // the DOM has the inline editor: rebuild once the rename ends
       // keep the inline editor alive; only resize rows
       Array.prototype.forEach.call(els.headers.children, function (div) {
         var r = lay.rowById[div.getAttribute('data-row')] || groupSlot(lay, div.getAttribute('data-group'));
@@ -235,7 +253,7 @@
     var blocks = M.blocks(app.store.doc), nb = blocks.length, parity = 0;
     var blockOf = {};
     blocks.forEach(function (b, i) { if (b.group) blockOf[b.group.id] = i; else blockOf[b.rows[0].id] = i; });
-    els.headers.innerHTML = lay.slots.map(function (r) {
+    var html = lay.slots.map(function (r) {
       var odd = r.kind !== 'band' && (parity++ % 2 === 1);
       if (r.kind === 'band' || r.kind === 'summary') {
         var g = r.group, gsel = app.sel.has(g.id) && !pres, open = r.kind === 'band';
@@ -264,6 +282,7 @@
         '<button data-act="del" class="danger" data-tip="Delete row and its events" aria-label="Delete row">' + I('trash', 15) + '</button>' +
         '</div></div>';
     }).join('');
+    if (html !== headersHTML) { headersHTML = html; els.headers.innerHTML = html; }
     // the body svg must be at least as tall as the scroller; headers follow lay.height
     els.headers.style.minHeight = lay.height + 'px';
   }
@@ -317,15 +336,18 @@
   };
 
   // ---- document lifecycle -----------------------------------------------------------------------
-  var autosaveTimer = 0, autosaveHold = false;
+  var autosaveTimer = 0, autosaveWarned = false;
   function scheduleAutosave() {
     clearTimeout(autosaveTimer);
-    if (autosaveHold) return;
     autosaveTimer = setTimeout(function () {
-      if (!app.store.dirty) return;
-      writeView();
-      TL.fileio.autosave(app.store.doc);
+      if (app.store.dirty) autosaveNow();
     }, 1500);
+  }
+  function autosaveNow() {
+    writeView();
+    if (TL.fileio.autosave(app.store.doc) || autosaveWarned) return;
+    autosaveWarned = true;   // once per session
+    ui.toast('Too large for automatic recovery: save to a file', { timeout: 8000 });
   }
   /** Quietly store the visible range in the doc (no history entry). */
   function writeView() { app.store.doc.view = app.visibleRange(); }
@@ -359,6 +381,13 @@
     app.invalidate(true);
   }
 
+  /** Commit the text field being edited (fields commit on 'change', which fires on blur). Commands
+   *  that hide the field or replace the document call this first, so the typed text is not lost. */
+  function commitField() {
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur();
+  }
+
   function confirmDiscard() {
     if (!app.store.dirty) return Promise.resolve(true);
     return ui.confirm('Discard unsaved changes?', 'The current timeline has changes that are not saved.', 'Discard', true);
@@ -373,6 +402,7 @@
   var cmd = app.cmd = {};
 
   cmd.newDoc = function () {
+    commitField();
     confirmDiscard().then(function (ok) {
       if (!ok) return;
       TL.fileio.reset();
@@ -381,6 +411,7 @@
     });
   };
   cmd.open = function () {
+    commitField();
     confirmDiscard().then(function (ok) {
       if (!ok) return null;
       return TL.fileio.open().then(function (r) {
@@ -391,6 +422,7 @@
     }).catch(report);
   };
   cmd.save = function (saveAs) {
+    commitField();
     writeView();
     return TL.fileio.save(app.store.doc, { saveAs: !!saveAs }).then(function (name) {
       if (!name) return;
@@ -412,10 +444,14 @@
     });
     return rid || (doc.rows[0] && doc.rows[0].id);
   }
-  /** Default duration for new events: ~90 px at the current zoom, snapped to a sensible unit. */
+  /** Default duration for new events: the longest round duration (1 min … 10 000 years) that is at
+   *  most ~90 px at the current zoom (at least 1 min). */
+  var NICE = [[1, 'minute'], [5, 'minute'], [15, 'minute'], [30, 'minute'], [1, 'hour'], [2, 'hour'], [6, 'hour'], [12, 'hour'],
+    [1, 'day'], [2, 'day'], [7, 'day'], [1, 'month'], [3, 'month'], [1, 'year'], [10, 'year'], [100, 'year'], [1000, 'year'], [10000, 'year']];
   function defaultDuration(start) {
-    var end = app.snap(start + 90 * app.view.msPerPx);
-    return end > start ? end - start : 90 * app.view.msPerPx;
+    var want = 90 * app.view.msPerPx, d = T.MIN;
+    NICE.forEach(function (n) { var x = T.add(start, n[1], n[0]) - start; if (x <= want) d = x; });
+    return isFinite(d) && d > 0 ? d : want;
   }
   app.defaultDuration = defaultDuration;
 
@@ -431,7 +467,7 @@
     if (!doc.rows.length) app.store.change('Add row', function (d) { M.addRow(d); });
     var rowId = targetRowId();
     var start = app.snap(app.visibleCenter() - (moment ? 0 : 45 * app.view.msPerPx));
-    app.store.change(moment ? 'Add moment' : 'Add event', function (d) {
+    app.store.change(moment ? 'Add milestone' : 'Add event', function (d) {
       ev = M.addEvent(d, { rowId: rowId, start: start, end: moment ? null : start + defaultDuration(start), label: moment ? 'Milestone' : 'New event' });
     });
     app.select([ev.id]);
@@ -515,6 +551,7 @@
   cmd.jumpView = function (i) { return TL.views.jumpTo(i); };
   /** Presentation from the first saved view; fromCurrent: from the active view / what is shown. */
   cmd.present = function (fromCurrent) {
+    commitField();   // before setMode hides a table cell being edited
     cancelTool();
     if (app.mode === 'table') app.setMode('timeline');
     TL.present.start(!!fromCurrent);
@@ -556,7 +593,7 @@
   function exportOpts() { return { filter: TL.filter.current() }; }
   cmd.exportSVG = function () { try { TL.exporter.exportSVG(app.store.doc, exportView(), exportOpts()); } catch (e) { report(e); } };
   cmd.exportPNG = function () { TL.exporter.exportPNG(app.store.doc, exportView(), 2, exportOpts()).catch(report); };
-  cmd.print = function () { TL.exporter.print(app.store.doc, exportView(), exportOpts()); };
+  cmd.print = function () { commitField(); TL.exporter.print(app.store.doc, exportView(), exportOpts()); };
   /** CSV for Excel (semicolons, BOM). With an active filter only the matching events. */
   cmd.exportCSV = function () {
     try {
@@ -603,6 +640,7 @@
     var div = els.headers.querySelector(isGroup ? '[data-group="' + rowId + '"]' : '[data-row="' + rowId + '"]');
     if (!div || !row) return;
     app.renaming = rowId;
+    headersHTML = '';
     var name = div.querySelector(isGroup ? '.gh-name' : '.rh-name');
     var inp = document.createElement('input');
     inp.className = 'rh-input';
@@ -654,7 +692,7 @@
   });
 
   window.addEventListener('beforeunload', function (e) {
-    if (app.store.dirty) { writeView(); TL.fileio.autosave(app.store.doc); e.preventDefault(); e.returnValue = ''; }
+    if (app.store.dirty) { autosaveNow(); e.preventDefault(); e.returnValue = ''; }
   });
   window.addEventListener('resize', function () { app.invalidate(); });
   els.scroller.addEventListener('scroll', function () {
@@ -682,19 +720,30 @@
   TL.toolbar.fit();
   app.invalidate(true);
 
-  var rec = TL.fileio.restoreAutosave();
-  if (rec && (rec.events.length || rec.phases.length || rec.spans.length || rec.rows.length > 1)) {
-    // Hold autosave writes until the user decides, so the recovered copy is not overwritten.
-    autosaveHold = true;
+  // Crash recovery: the copies are kept (fileio's recovery list) until restored or discarded, while
+  // new work is autosaved as usual, so neither is lost by another crash or by closing the window.
+  function offerRecovery(rec) {
     var when = rec._autosave && rec._autosave.savedAt ? new Date(rec._autosave.savedAt) : null;
     var label = 'Unsaved timeline “' + (rec.title || 'Untitled') + '”' +
       (when ? ' from ' + when.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
     ui.toast(label, {
       timeout: 0,
       actions: [
-        { label: 'Restore', onClick: function () { autosaveHold = false; loadDoc(rec, { dirty: true }); } },
-        { label: 'Discard', quiet: true, onClick: function () { autosaveHold = false; TL.fileio.clearAutosave(); scheduleAutosave(); } }
+        { label: 'Restore', onClick: function () {
+          confirmDiscard().then(function (ok) {
+            if (!ok) { offerRecovery(rec); return; }
+            TL.fileio.reset();   // not the file opened meanwhile: Save asks where to save it
+            loadDoc(rec, { dirty: true });
+            autosaveNow();       // stored as the current work before the recovered copy is dropped
+            TL.fileio.dropRecovered(rec);
+          });
+        } },
+        { label: 'Discard', quiet: true, onClick: function () { TL.fileio.dropRecovered(rec); } }
       ]
     });
   }
+  TL.fileio.takeAutosaves().forEach(function (rec) {
+    if (rec.events.length || rec.phases.length || rec.spans.length || rec.rows.length > 1) offerRecovery(rec);
+    else TL.fileio.dropRecovered(rec);
+  });
 })();

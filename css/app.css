@@ -615,6 +615,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .tv-table tr:hover .c-act button, .tv-table tr.sel .c-act button, .c-act button:focus-visible { visibility: visible; }
 .c-act button:hover { background: var(--chrome-2); color: var(--accent); }
+.tv-table tbody tr.tv-pad td { padding: 0; border: 0; background: none; }   /* stands in for the lines not drawn */
 .tv-empty td { height: 120px; text-align: center; color: var(--faint); border-bottom: 0; }
 .tv-empty .btn { margin-left: 12px; }
 

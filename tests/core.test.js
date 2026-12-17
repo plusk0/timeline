@@ -404,3 +404,123 @@ test("security: importer handles row and group names that match Object.prototype
   assert.equal(doc.groups[0].name, "toString");
   doc.events.forEach(e => assert.ok(doc.rows.some(r => r.id === e.rowId)));
 });
+
+test("parse: two-digit years in DD.MM.YY follow Excel (00–29 = 20xx, 30–99 = 19xx)", () => {
+  assert.equal(time.parse("15.12.26"), Date.UTC(2026, 11, 15));
+  assert.equal(time.parse("1.3.29 9:05"), Date.UTC(2029, 2, 1, 9, 5));
+  assert.equal(time.parse("01.03.30"), Date.UTC(1930, 2, 1));
+  assert.equal(time.parse("31.12.99"), Date.UTC(1999, 11, 31));
+  // leading zeros, ISO and signed years keep their literal year
+  assert.equal(new Date(time.parse("15.12.0026")).getUTCFullYear(), 26);
+  assert.equal(new Date(time.parse("0026-12-15")).getUTCFullYear(), 26);
+  assert.equal(new Date(time.parse("15.12.-26")).getUTCFullYear(), -26);
+  assert.equal(new Date(time.parse("15.12.126")).getUTCFullYear(), 126);
+  assert.equal(importer.cellTime("01.03.26"), Date.UTC(2026, 2, 1), "imports too");
+});
+
+test("importer: whole-number Excel date serials are dates, not years", () => {
+  assert.equal(importer.cellTime("45292"), Date.UTC(2024, 0, 1));
+  assert.equal(importer.cellTime(45293), Date.UTC(2024, 0, 2));
+  assert.equal(importer.cellTime("45292,5"), Date.UTC(2024, 0, 1, 12));
+  assert.equal(importer.cellTime("9999"), Date.UTC(9999, 0, 1), "four digits stay a year");
+  assert.equal(new Date(importer.cellTime("-45292")).getUTCFullYear(), -45292, "negative numbers are years");
+  const doc = model.createDocument();
+  importer.apply(doc, [["Label", "Start", "End"], ["A", "45292", "45293"]], importer.guessMapping(["Label", "Start", "End"]), { hasHeader: true });
+  assert.equal(time.format(doc.events[0].start), "2024-01-01");
+  assert.equal(time.format(doc.events[0].end), "2024-01-02");
+});
+
+test("model: a span opacity that is not a number gets the default, not NaN", () => {
+  const doc = model.fromJSON({ rows: [{ id: "r" }], events: [], spans: [
+    { start: "2026", end: "2027", opacity: "abc" }, { start: "2026", end: "2027", opacity: "0.5" },
+    { start: "2026", end: "2027", opacity: 7 }, { start: "2026", end: "2027" }] });
+  assert.deepEqual(doc.spans.map(s => s.opacity), [0.18, 0.5, 1, 0.18]);
+  const again = model.toJSON(model.fromJSON(model.toJSON(doc)));
+  assert.equal(again, model.toJSON(doc), "stable round trip");
+});
+
+test("model: optional lists of the wrong type in a file are ignored, not an error", () => {
+  const doc = model.fromJSON({ rows: [{ id: "r", name: "R" }], events: [{ rowId: "r", start: "2026" }],
+    groups: {}, phases: "x", spans: 3, links: { a: 1 }, views: true });
+  assert.equal(doc.events.length, 1);
+  for (const k of ["groups", "phases", "spans", "links", "views"]) assert.deepEqual(doc[k], [], k);
+});
+
+test("model: times stay inside the JS Date range (no NaN, nothing lost on save)", () => {
+  const doc = model.createDocument();
+  const r = doc.rows[0].id;
+  const e = model.addEvent(doc, { rowId: r, start: time.MIN_T - 5e12, end: time.MAX_T + 1e15, startMin: -Infinity, endMax: Infinity });
+  assert.equal(e.start, time.MIN_T);
+  assert.equal(e.end, time.MAX_T);
+  assert.equal(e.startMin, null, "a bound on the limit is no bound");
+  assert.equal(e.endMax, null);
+  model.update(doc, e.id, { end: NaN });
+  assert.equal(e.end, null, "an unusable end makes a milestone, not NaN");
+  const sp = model.addSpan(doc, { start: time.MAX_T + 1, end: time.MAX_T + 2 });
+  assert.equal(sp.start, time.MAX_T);
+  const ph = model.addPhase(doc, { time: time.MIN_T - 1 });
+  assert.equal(ph.time, time.MIN_T);
+  // shifts stop at the limits
+  assert.equal(model.clampShift(0, time.MAX_T - 10, 100), 10);
+  assert.equal(model.clampShift(time.MIN_T + 10, 0, -100), -10);
+  assert.equal(model.clampShift(0, 1000, 50), 50);
+  // the limits survive a round trip; a NaN time is written as null, never as "0NaN-…"
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.equal(back.events[0].start, time.MIN_T);
+  assert.equal(back.events[0].end, null);
+  e.start = NaN;
+  assert.doesNotMatch(model.toJSON(doc), /NaN/);
+  // snapping near the end of time keeps a number
+  assert.ok(isFinite(time.snap(time.MAX_T - 1000, "1y", time.DAY)));
+  assert.ok(time.snap(time.MAX_T - 1000, "auto", 1e12) <= time.MAX_T);
+  assert.equal(time.clamp(time.MAX_T * 2), time.MAX_T);
+  assert.equal(time.clamp(null), null);
+});
+
+test("store: the undo history is bounded by document size", () => {
+  const big = model.createDocument();
+  for (let i = 0; i < 5000; i++) model.addEvent(big, { rowId: big.rows[0].id, start: i * 60000 });
+  const s = new Store(big);
+  for (let i = 0; i < 80; i++) s.change("edit " + i, d => { d.events[0].label = "x" + i; });
+  const max = Math.floor(Store.ITEM_BUDGET / 5001);
+  assert.ok(max >= Store.MIN_STEPS && max < 80);
+  assert.equal(s._undo.length, max, "large documents keep fewer steps");
+  assert.equal(s.undoLabel(), "edit 79");
+  const small = new Store(model.createDocument());
+  for (let i = 0; i < Store.LIMIT + 20; i++) small.change("e", d => { d.title = "t" + i; });
+  assert.equal(small._undo.length, Store.LIMIT, "small documents keep the full history");
+  while (small.undo());
+  assert.equal(small.doc.title, "t19");
+});
+
+test("fileio: recovered copies survive new autosaves until restored or discarded", () => {
+  const mem = new Map();
+  globalThis.localStorage = {
+    getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k)
+  };
+  vm.runInThisContext(fs.readFileSync(path.join(root, "js/core/fileio.js"), "utf8"), { filename: "fileio.js" });
+  const fileio = globalThis.TL.fileio;
+  const mk = title => { const d = model.createDocument(); d.title = title; model.addEvent(d, { rowId: d.rows[0].id, start: 0 }); return d; };
+  // an autosave in the old format (indented file JSON inside a string) is still offered
+  mem.set("timeline.autosave.v1", JSON.stringify({ savedAt: 1, name: "a.json", json: model.toJSON(mk("Old")) }));
+  let recs = fileio.takeAutosaves();
+  assert.deepEqual(recs.map(d => d.title), ["Old"]);
+  assert.equal(recs[0]._autosave.name, "a.json");
+  // new work is autosaved (compact) while the recovered copy stays
+  assert.equal(fileio.autosave(mk("New work")), true);
+  const v2 = mem.get("timeline.autosave.v2");
+  assert.ok(!/\n/.test(v2) && JSON.parse(v2).doc.title === "New work");
+  // another crash: both are offered, newest first
+  recs = fileio.takeAutosaves();
+  assert.deepEqual(recs.map(d => d.title), ["New work", "Old"]);
+  fileio.dropRecovered(recs[1]);
+  assert.deepEqual(fileio.takeAutosaves().map(d => d.title), ["New work"]);
+  // a failing write (quota) leaves no stale older copy behind
+  fileio.autosave(mk("Saved"));
+  const set = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  assert.equal(fileio.autosave(mk("Too big")), false);
+  localStorage.setItem = set;
+  assert.equal(mem.has("timeline.autosave.v2"), false);
+  delete globalThis.localStorage;
+});

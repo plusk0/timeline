@@ -45,6 +45,8 @@
 
   /** Earliest/latest representable time (JS Date range). */
   var MIN_T = -8.64e15, MAX_T = 8.64e15;
+  /** Keep a time inside [MIN_T, MAX_T] (null and NaN pass through unchanged). */
+  function clamp(t) { return t == null || t !== t ? t : Math.min(MAX_T, Math.max(MIN_T, t)); }
 
   function valid(y, mo, d, h, mi, s) {
     if (!isFinite(y) || mo < 0 || mo > 11) return false;
@@ -68,6 +70,8 @@
       h = m[4] ? +m[4] : 0; mi = m[5] ? +m[5] : 0; se = m[6] ? +m[6] : 0;
     } else if ((m = RE_DE.exec(s))) {
       d = +m[1]; mo = +m[2] - 1; y = +m[3];
+      // DD.MM.YY as in Excel: 00–29 is 2000–2029, 30–99 is 1930–1999 ("15.12.0026" stays year 26)
+      if (/^\d\d$/.test(m[3])) y += y < 30 ? 2000 : 1900;
       h = m[4] ? +m[4] : 0; mi = m[5] ? +m[5] : 0; se = m[6] ? +m[6] : 0;
     } else {
       return null;
@@ -263,11 +267,13 @@
     var lo = floor(ms, st.unit, st.step);
     var hi = floor(add(lo, st.unit, st.step), st.unit, st.step);
     if (hi <= lo) hi = add(lo, st.unit, st.step);
+    // near the ends of time a boundary may not be representable: keep the time as it is
+    if (!isFinite(lo) || !isFinite(hi)) return clamp(Math.round(ms));
     return ms - lo < hi - ms ? lo : hi;
   }
 
   TL.time = {
-    MIN: MIN, HOUR: HOUR, DAY: DAY, MIN_T: MIN_T, MAX_T: MAX_T, MONTHS: MONTHS, MONTHS_LONG: MONTHS_LONG, WEEKDAYS: WEEKDAYS,
+    MIN: MIN, HOUR: HOUR, DAY: DAY, MIN_T: MIN_T, MAX_T: MAX_T, clamp: clamp, MONTHS: MONTHS, MONTHS_LONG: MONTHS_LONG, WEEKDAYS: WEEKDAYS,
     UNITS: UNITS, SNAP_OPTIONS: SNAP_OPTIONS,
     mk: mk, parts: parts, daysInMonth: daysInMonth,
     parse: parse, format: format, formatDuration: formatDuration,

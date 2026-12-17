@@ -106,18 +106,17 @@
     return map;
   }
 
-  /** Parse a cell to ms: dates, or Excel serial numbers (only clearly-not-a-year numbers). */
+  /** Parse a cell to ms: dates, or Excel serial numbers (5 to 7 digits, so 1- to 4-digit numbers stay years). */
   function cellTime(v) {
     if (v == null) return null;
     var s = String(v).trim();
     if (!s) return null;
-    var t = TL.time.parse(s);
-    if (t != null) return t;
-    var n = Number(s.replace(",", "."));
-    if (isFinite(n) && n > 9999 && n < 2958466) {
-      return Math.round((n - 25569) * 86400000 / 60000) * 60000;
+    // checked before parse(), which would read a whole number like 45292 as a bare year
+    if (/^\d{5,7}(?:[.,]\d+)?$/.test(s)) {
+      var n = Number(s.replace(",", "."));
+      if (n > 9999 && n < 2958466) return Math.round((n - 25569) * 86400000 / 60000) * 60000;
     }
-    return null;
+    return TL.time.parse(s);
   }
 
   function apply(doc, table, mapping, opts) {

@@ -232,14 +232,21 @@
     app.lay.rows.forEach(function (r, i) { vis[r.row.id] = i; });
     // Resizing / uncertainty bounds affect only the grabbed event; moving the whole (event) selection
     var single = part === 'l' || part === 'r' || part === 'umin' || part === 'umax';
-    var ids = single ? [id] : Array.from(app.sel).filter(function (x) { return app.kindOf(x) === 'event'; });
+    var ix = M.index(doc), kind = function (x) { var f = ix.get(x); return f ? f.kind : null; };
+    var ids = single ? [id] : Array.from(app.sel).filter(function (x) { return kind(x) === 'event'; });
     if (ids.indexOf(id) < 0) ids.push(id);
-    var orig = {};
+    var orig = {}, lo = Infinity, hi = -Infinity;
     ids.forEach(function (x) {
-      var ev = M.find(doc, x).item;
+      var ev = ix.get(x).item;
       orig[x] = { start: ev.start, end: ev.end, startMin: ev.startMin, endMax: ev.endMax, rowId: ev.rowId, vis: vis[ev.rowId] };
+      lo = Math.min(lo, ev.startMin != null ? ev.startMin : ev.start);
+      hi = Math.max(hi, ev.endMax != null ? ev.endMax : ev.end != null ? ev.end : ev.start);
     });
+    ix = null;
     var prim = orig[id];
+    // the dragged events (the gesture snapshot is a copy, so store.doc keeps these objects); looked up
+    // once per document instead of on every pointer move
+    var liveDoc = null, live = null;
     var minRow = Infinity, maxRow = -Infinity;
     ids.forEach(function (x) { if (orig[x].vis != null) { minRow = Math.min(minRow, orig[x].vis); maxRow = Math.max(maxRow, orig[x].vis); } });
     var isMoment = prim.end == null;
@@ -258,10 +265,16 @@
       },
       move: function (dx, dy, p, alt, dtRaw) {
         var d = app.store.doc;
-        var find = function (x) { var f = M.find(d, x); return f && f.item; };
+        if (liveDoc !== d) {
+          var di = M.index(d);
+          liveDoc = d; live = {};
+          ids.forEach(function (x) { var f = di.get(x); live[x] = f ? f.item : null; });
+        }
+        var find = function (x) { return live[x]; };
         var reset = function (ev, o) { ev.start = o.start; ev.end = o.end; ev.startMin = o.startMin; ev.endMax = o.endMax; };
         if (part === 'move') {
-          var ns = app.snap(prim.start + dtRaw, alt), dt = ns - prim.start;
+          // moved as a whole: stop at the ends of the representable time range
+          var ns = app.snap(prim.start + dtRaw, alt), dt = M.clampShift(lo, hi, ns - prim.start);
           var target = L.rowAt(app.lay, p.y), rows = app.lay.rows;
           var dRow = target && prim.vis != null ? vis[target.row.id] - prim.vis : 0;
           if (minRow <= maxRow) dRow = Math.max(-minRow, Math.min(rows.length - 1 - maxRow, dRow || 0));
@@ -280,10 +293,10 @@
           if (part === 'l') {
             // the earliest start moves along, so the uncertainty keeps its width
             ev.start = Math.min(app.snap(prim.start + dtRaw, alt), prim.end);
-            if (prim.startMin != null) ev.startMin = prim.startMin + (ev.start - prim.start);
+            if (prim.startMin != null) ev.startMin = TL.time.clamp(prim.startMin + (ev.start - prim.start));
           } else if (part === 'r') {
             ev.end = Math.max(app.snap(prim.end + dtRaw, alt), prim.start);
-            if (prim.endMax != null) ev.endMax = prim.endMax + (ev.end - prim.end);
+            if (prim.endMax != null) ev.endMax = TL.time.clamp(prim.endMax + (ev.end - prim.end));
           } else if (part === 'umin') {
             var t0 = app.snap(prim.startMin + dtRaw, alt);
             ev.startMin = t0 < prim.start ? t0 : null;    // dragged onto the start: no uncertainty
@@ -323,7 +336,7 @@
         var f = M.find(app.store.doc, id);
         if (!f) return;
         var sp = f.item;
-        if (part === 'move') { var ns = app.snap(a0 + dtRaw, alt); sp.start = ns; sp.end = b0 + (ns - a0); }
+        if (part === 'move') { var dt = M.clampShift(a0, b0, app.snap(a0 + dtRaw, alt) - a0); sp.start = a0 + dt; sp.end = b0 + dt; }
         else if (part === 'l') sp.start = Math.min(app.snap(a0 + dtRaw, alt), b0);
         else sp.end = Math.max(app.snap(b0 + dtRaw, alt), a0);
       }
@@ -509,7 +522,7 @@
         endDrop();
         if (cancelled || !moved || !t) return;
         var trial = JSON.parse(JSON.stringify({ rows: app.store.doc.rows, groups: app.store.doc.groups }));
-        applyRowDrop(trial, id, t);
+        if (!applyRowDrop(trial, id, t)) return;   // the row is gone (deleted or undone meanwhile)
         var r1 = trial.rows.filter(function (r) { return r.id === id; })[0];
         if (trial.rows.map(function (r) { return r.id; }).join() === order0 && (r1.groupId || null) === group0) return;
         var label = (r1.groupId || null) !== group0 ? (r1.groupId ? 'Move into group' : 'Move out of group') : 'Move row';
@@ -573,8 +586,8 @@
     }
     if (TL.ui.modalOpen) return;
     if (app.presenting) { TL.present.onKey(e); return; }
-    if (drag && e.key === 'Escape') { e.preventDefault(); finish(true); return; }
-    if (e.key === 'Alt' && drag) { e.preventDefault(); return; }
+    // while a pointer gesture runs, no key changes the document under it (undo, delete, …): Esc cancels it
+    if (drag) { if (e.key === 'Escape') finish(true); if (e.key !== 'Shift') e.preventDefault(); return; }
     if (ctrl && k === 's') { e.preventDefault(); if (document.activeElement && isField(document.activeElement)) document.activeElement.blur(); e.shiftKey ? cmd.saveAs() : cmd.save(); return; }
     if (ctrl && k === 'o') { e.preventDefault(); cmd.open(); return; }
     if (ctrl && k === 'p') { e.preventDefault(); cmd.print(); return; }

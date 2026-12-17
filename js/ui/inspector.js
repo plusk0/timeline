@@ -159,9 +159,22 @@
     var s = 'start' in patch ? patch.start : it.start, e = 'end' in patch ? patch.end : it.end;
     if (it.startMin != null) patch.startMin = it.startMin + (s - it.start);
     if (it.endMax != null) patch.endMax = it.endMax + ((e == null ? s : e) - (it.end == null ? it.start : it.end));
+    if ('start' in patch && 'end' in patch) {
+      // moved as a whole: stop at the ends of the representable time range, keeping the duration
+      var lo = patch.startMin != null ? patch.startMin : patch.start;
+      var hi = patch.endMax != null ? patch.endMax : patch.end != null ? patch.end : patch.start;
+      var d = TL.model.clampShift(lo, hi, 0);
+      if (d) ['start', 'end', 'startMin', 'endMax'].forEach(function (k) { if (patch[k] != null) patch[k] += d; });
+    }
     return patch;
   }
   function live(id) { var f = M.find(app().store.doc, id); return f ? f.item : null; }
+  /** live() for many ids at once (one pass over the document instead of one per id). */
+  function liveAll(ids) {
+    if (ids.length < 16) return ids.map(live);
+    var ix = M.index(app().store.doc);
+    return ids.map(function (id) { var f = ix.get(id); return f ? f.item : null; });
+  }
 
   // ---- tags ----------------------------------------------------------------------------------
   /**
@@ -182,7 +195,7 @@
     list.setAttribute('role', 'listbox');
     list.hidden = true;
     box.appendChild(chips); box.appendChild(inp); box.appendChild(list);
-    var evs = function () { return ids.map(live).filter(Boolean); };
+    var evs = function () { return liveAll(ids).filter(Boolean); };
     var lower = function (t) { return t.toLowerCase(); };
     function tagsNow() {
       var n = {}, order = [];
@@ -367,7 +380,7 @@
     var frag = document.createDocumentFragment();
     frag.appendChild(el('div', 'insp-count', ids.length + ' events selected'));
     var common = function (k) {
-      var vals = ids.map(function (id) { var e = live(id); return e ? e[k] : undefined; });
+      var vals = liveAll(ids).map(function (e) { return e ? e[k] : undefined; });
       return vals.every(function (v) { return v === vals[0]; }) ? vals[0] : undefined;
     };
     frag.appendChild(field('Row', rowSelect(function () { var v = common('rowId'); return v === undefined ? null : v; },

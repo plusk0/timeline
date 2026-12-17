@@ -729,3 +729,17 @@ test("render: collapsed summary marks are solid; uncertainty handles are bracket
   assert.match(svg, /data-part="umin"/, "a handle at the earliest start");
   assert.doesNotMatch(svg, /data-part="umax"/, "no handle on top of the right edge (a 1 min tail)");
 });
+
+test("typed edits that move an event stop at the ends of the representable time range", () => {
+  const D = time.DAY;
+  // end typed before the start near the earliest time: moves back only as far as the limit, keeps the duration
+  const ev = { start: time.MIN_T + 10 * D, end: time.MIN_T + 30 * D, startMin: time.MIN_T + 9 * D, endMax: null };
+  const p = inspector.editEnd(ev, time.MIN_T + 5 * D);
+  assert.equal(p.startMin, time.MIN_T);
+  assert.equal(p.end - p.start, 20 * D);
+  assert.equal(p.start - p.startMin, D);
+  // start typed after the end near the latest time
+  const q = inspector.editStart({ start: 0, end: 100 * D }, time.MAX_T - D);
+  assert.equal(q.end, time.MAX_T);
+  assert.equal(q.end - q.start, 100 * D);
+});

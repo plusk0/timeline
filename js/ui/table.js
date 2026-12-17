@@ -9,11 +9,18 @@
  *
  * Sorting is UI state: header click = ascending, again = descending, a third time = display order
  * (rows in order, then by start).
+ *
+ * Only the lines in and around the visible part are in the DOM (lines have a fixed height; two
+ * spacer lines stand in for the rest), so edits, search and scrolling stay fast with thousands of
+ * events. The full order is kept in `ids`.
  */
 (function () {
   var TL = window.TL = window.TL || {};
   var app, M, T, esc, I;
-  var root, tbody = null, thead = null, shownKey = null, changes = 0;
+  var root, wrap = null, tbody = null, thead = null, shownKey = null, changes = 0;
+  var list = [], ids = [], ctx = null;   // events in table order (filter + sort applied), their ids
+  var win = { a: 0, b: 0 };              // lines [a, b) of list are in the DOM
+  var rowH = 34, BUF = 20;               // line height (measured); lines drawn beyond the visible ones
   var sort = { key: null, dir: 1 };
   var anchor = null;   // last plainly clicked event (Shift+click selects the range from it)
 
@@ -71,7 +78,7 @@
   // ---- rendering --------------------------------------------------------------------------------
   function build() {
     root.innerHTML = '';
-    var wrap = TL.ui.el('div', 'tv-scroll');
+    wrap = TL.ui.el('div', 'tv-scroll');
     var table = TL.ui.el('table', 'tv-table');
     table.innerHTML = '<colgroup>' + COLS.map(function (c) { return '<col' + (c.w ? ' style="width:' + c.w + 'px"' : '') + '>'; }).join('') + '</colgroup>';
     thead = TL.ui.el('thead');
@@ -88,6 +95,7 @@
     tbody.addEventListener('input', onFieldInput);
     tbody.addEventListener('keydown', onFieldKey);
     tbody.addEventListener('focusin', onFocusIn);
+    wrap.addEventListener('scroll', syncWindow, { passive: true });
   }
 
   function headHTML() {
@@ -137,19 +145,17 @@
     var key = changes + '|' + filterKey() + '|' + sort.key + sort.dir;
     if (key !== shownKey) {
       shownKey = key;
-      // keep the focused field (and caret) across the rebuild
-      var a = document.activeElement, keep = null;
-      if (a && tbody.contains(a) && a.getAttribute('data-f')) {
-        keep = { id: a.closest('tr').getAttribute('data-id'), f: a.getAttribute('data-f'), s: a.selectionStart, e: a.selectionEnd, v: a.value, dirty: a.value !== a.defaultValue };
-      }
       thead.innerHTML = headHTML();
       var doc = app.store.doc, rows = {}, groups = {};
       doc.rows.forEach(function (r) { rows[r.id] = r; });
       (doc.groups || []).forEach(function (g) { groups[g.id] = g; });
       var f = TL.filter.current();
       var evs = f && f.hide ? doc.events.filter(f.match) : doc.events;
-      var list = ordered(doc, evs, sort.key, sort.dir);
+      list = ordered(doc, evs, sort.key, sort.dir);
+      ids = list.map(function (ev) { return ev.id; });
+      ctx = { rows: rows, groups: groups, f: f };
       if (!list.length) {
+        win = { a: 0, b: 0 };
         var msg = doc.events.length ? 'No events match the filter' : 'No events yet';
         tbody.innerHTML = '<tr class="tv-empty"><td colspan="' + COLS.length + '">' + msg + '</td></tr>';
         if (doc.events.length) {
@@ -158,32 +164,90 @@
           b.onclick = function () { TL.filter.clear(); };
           tbody.querySelector('td').appendChild(b);
         }
-      } else tbody.innerHTML = list.map(function (ev) { return lineHTML(ev, rows, groups, f); }).join('');
-      if (keep) {
-        var inp = tbody.querySelector('tr[data-id="' + keep.id + '"] [data-f="' + keep.f + '"]');
-        if (inp) {
-          if (keep.dirty) inp.value = keep.v;
-          inp.focus();
-          try { inp.setSelectionRange(keep.s, keep.e); } catch (_) { /* ignore */ }
-        }
+        return;
       }
+      renderLines(true);
       return;
     }
-    Array.prototype.forEach.call(tbody.children, function (tr) {
-      var id = tr.getAttribute('data-id');
-      if (id) tr.classList.toggle('sel', app.sel.has(id));
-    });
+    if (!syncWindow()) {
+      Array.prototype.forEach.call(tbody.children, function (tr) {
+        var id = tr.getAttribute('data-id');
+        if (id) tr.classList.toggle('sel', app.sel.has(id));
+      });
+    }
+  }
+
+  /** Lines [a, b) to draw for the current scroll position (the visible ones plus BUF on each side). */
+  function range() {
+    var top = wrap.scrollTop, vh = wrap.clientHeight || 800;
+    var a = Math.floor(top / rowH), b = Math.ceil((top + vh) / rowH);
+    var hi = Math.min(list.length, b + BUF);
+    // scrolled past the end (the list just got shorter): draw the last lines, the browser scrolls up to them
+    return { a: Math.max(0, Math.min(a - BUF, hi - (b - a) - 2 * BUF)), b: hi, va: a, vb: b };
+  }
+  /** Re-draw the lines when scrolling (or resizing) gets close to the edge of the drawn ones. */
+  function syncWindow() {
+    if (!list.length || !root || root.hidden) return false;
+    var r = range(), m = BUF / 2;
+    if ((win.a > 0 && r.va < win.a + m) || (win.b < list.length && r.vb > win.b - m)) { renderLines(false); return true; }
+    return false;
+  }
+  function pad(h) {
+    return h > 0 ? '<tr class="tv-pad" aria-hidden="true"><td colspan="' + COLS.length + '" style="height:' + h + 'px"></td></tr>' : '';
+  }
+  /** Scroll the table so line i is visible (below the sticky header). */
+  function scrollToLine(i) {
+    var head = thead.offsetHeight, top = head + i * rowH, st = wrap.scrollTop, vh = wrap.clientHeight;
+    if (top < st + head) wrap.scrollTop = top - head;
+    else if (top + rowH > st + vh) wrap.scrollTop = top + rowH - vh;
+  }
+
+  /** Draw the lines around the scroll position. data: the lines changed (keep a focused line in view);
+   *  otherwise (scrolling) a field being edited on a line that leaves the DOM is committed first. */
+  function renderLines(data) {
+    // keep the focused field (and caret) across the rebuild
+    var a = document.activeElement, keep = null;
+    if (a && tbody.contains(a) && a.getAttribute('data-f')) {
+      keep = { id: a.closest('tr').getAttribute('data-id'), f: a.getAttribute('data-f'), s: a.selectionStart, e: a.selectionEnd, v: a.value, dirty: a.value !== a.defaultValue };
+    }
+    var r = range();
+    if (keep) {
+      var ki = ids.indexOf(keep.id);
+      if (ki >= 0 && (ki < r.a || ki >= r.b)) {
+        if (data) { scrollToLine(ki); r = range(); }
+        else { a.blur(); keep = null; }
+      }
+    }
+    for (var pass = 0; pass < 2; pass++) {
+      tbody.innerHTML = pad(r.a * rowH) + list.slice(r.a, r.b).map(function (ev) { return lineHTML(ev, ctx.rows, ctx.groups, ctx.f); }).join('') +
+        pad((list.length - r.b) * rowH);
+      win = { a: r.a, b: r.b };
+      // the spacers assume the measured line height: measure once, draw again if it was off
+      var tr = tbody.querySelector('tr[data-id]'), h = tr ? tr.offsetHeight : 0;
+      if (!h || h === rowH) break;
+      rowH = h; r = range();
+    }
+    if (keep) {
+      var inp = tbody.querySelector('tr[data-id="' + keep.id + '"] [data-f="' + keep.f + '"]');
+      if (inp) {
+        if (keep.dirty) inp.value = keep.v;
+        inp.focus();
+        try { inp.setSelectionRange(keep.s, keep.e); } catch (_) { /* ignore */ }
+      }
+    }
   }
 
   function scrollTo(id) {
     update();
-    var tr = tbody && tbody.querySelector('tr[data-id="' + id + '"]');
-    if (tr) tr.scrollIntoView({ block: 'nearest' });
+    var i = ids.indexOf(id);
+    if (i < 0 || !wrap) return;
+    scrollToLine(i);
+    syncWindow();
   }
 
   // ---- interaction ------------------------------------------------------------------------------
   function idOf(e) { var tr = e.target.closest && e.target.closest('tr[data-id]'); return tr ? tr.getAttribute('data-id') : null; }
-  function visibleIds() { return Array.prototype.map.call(tbody.querySelectorAll('tr[data-id]'), function (tr) { return tr.getAttribute('data-id'); }); }
+  function visibleIds() { return ids.slice(); }
 
   function onHeadClick(e) {
     var b = e.target.closest('button[data-sort]');
@@ -255,13 +319,15 @@
   }
   function onFieldChange(e) { if (e.target.getAttribute('data-f')) commit(e.target); }
 
-  function moveFocus(inp, delta) {
-    var tr = inp.closest('tr'), f = inp.getAttribute('data-f');
-    var to = delta > 0 ? tr.nextElementSibling : tr.previousElementSibling;
-    while (to && !to.querySelector('[data-f="' + f + '"]')) to = delta > 0 ? to.nextElementSibling : to.previousElementSibling;
-    var next = to && to.querySelector('[data-f="' + f + '"]');
-    if (next) { next.focus(); next.select(); }
-    return !!next;
+  /** Focus field f on the next line (delta 1) or the previous one (-1) that has it, drawing it first. */
+  function moveFocus(id, f, delta) {
+    update();   // a commit just changed the lines
+    for (var j = ids.indexOf(id) + delta; j >= 0 && j < ids.length; j += delta) {
+      scrollTo(ids[j]);
+      var next = tbody.querySelector('tr[data-id="' + ids[j] + '"] [data-f="' + f + '"]');
+      if (next) { next.focus(); next.select(); return true; }
+    }
+    return false;
   }
   function onFieldKey(e) {
     var inp = e.target, f = inp.getAttribute && inp.getAttribute('data-f');
@@ -274,9 +340,11 @@
       var id = inp.closest('tr').getAttribute('data-id');
       var ok = inp.value === inp.defaultValue || commit(inp);
       if (!ok) return;
-      // after a commit the lines are rebuilt: find the field again by event id
-      var again = tbody.querySelector('tr[data-id="' + id + '"] [data-f="' + f + '"]') || inp;
-      if (!moveFocus(again, e.key === 'ArrowUp' ? -1 : 1) && e.key === 'Enter') again.blur();
+      // the commit redraws the lines: the field is found again by event id
+      if (!moveFocus(id, f, e.key === 'ArrowUp' ? -1 : 1) && e.key === 'Enter') {
+        var again = tbody.querySelector('tr[data-id="' + id + '"] [data-f="' + f + '"]');
+        if (again) again.blur();
+      }
     }
   }
 
