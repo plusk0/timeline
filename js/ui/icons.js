@@ -10,7 +10,6 @@
     undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
     redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
     importFile: '<path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/>',
-    exportFile: '<path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 14V3M7.5 7.5L12 3l4.5 4.5"/>',
     addRow: '<path d="M3 6h18M3 12h11M3 18h8"/><path d="M18 14v7M14.5 17.5h7"/>',
     event: '<rect x="2.5" y="8.5" width="13" height="7" rx="1.5"/><path d="M19.5 9v6M16.5 12h6"/>',
     moment: '<path d="M12 3.5l7.5 8.5-7.5 8.5L4.5 12z"/>',
@@ -53,8 +52,7 @@
     locate: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
     csv: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15.5h7M12 12v7"/>',
     menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
-    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    restore: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>'
   };
 
   /** Returns an inline <svg> string for icon `name`. */

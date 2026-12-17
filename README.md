@@ -67,7 +67,7 @@ Plain HTML, CSS and classic JavaScript, with no build step. The structure and AP
 
 ```sh
 npm test                          # unit tests (Node 20+)
-scripts/make-release.sh v1.0.0    # dist/timeline-v1.0.0.zip
+scripts/make-release.sh v1.1.0    # dist/timeline-v1.1.0.zip
 ```
 
 The example is for illustration only; its times are approximate. License: MIT.

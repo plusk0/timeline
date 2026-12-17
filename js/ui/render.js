@@ -12,7 +12,8 @@
   var INK = '#1e2b38', MUTED = '#5d6a77', HAIR = '#dfe4e9', GRID = '#edf0f3', GRID_MAJOR = '#d9dfe5';
   var STRIPE = '#f8f9fb', ACCENT = '#1659c7', RULER = '#24323f';
   var DIM = 0.22;   // opacity of events that do not match the filter (dim mode)
-  TL.render = { INK: INK, ACCENT: ACCENT };
+  var CHROME = '#f3f5f7', LINE = '#c9d1d9';   // the editor's --chrome and --line
+  TL.render = { INK: INK, ACCENT: ACCENT, COLORS: { INK: INK, MUTED: MUTED, HAIR: HAIR, LINE: LINE, CHROME: CHROME, PAPER: '#ffffff' } };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -208,7 +209,7 @@
     });
 
     out.push('<line x1="0" y1="' + (yBand - 0.5) + '" x2="' + W + '" y2="' + (yBand - 0.5) + '" stroke="' + HAIR + '"/>');
-    out.push('<line x1="0" y1="' + (H - 0.5) + '" x2="' + W + '" y2="' + (H - 0.5) + '" stroke="#c9d1d9"/>');
+    out.push('<line x1="0" y1="' + (H - 0.5) + '" x2="' + W + '" y2="' + (H - 0.5) + '" stroke="' + LINE + '"/>');
     return out.join('');
   }
 
@@ -490,9 +491,8 @@
       if (r.kind === 'band' || r.kind === 'summary') {
         var g = r.group, mid = r.kind === 'band' ? r.y + r.h / 2 : r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2;
         out.push('<rect x="0" y="' + r.y + '" width="' + width + '" height="' + r.h + '" fill="' + col.mix(g.color, '#ffffff', r.kind === 'band' ? 0.9 : 0.95) + '"/>');
-        // chevron (open: down, collapsed: right), colour chip, name, row count when collapsed
-        var cx = 15, cy = mid;
-        out.push('<path d="' + (r.kind === 'band' ? 'M' + (cx - 4) + ' ' + n(cy - 2) + 'l4 4 4-4' : 'M' + (cx - 2) + ' ' + n(cy - 4) + 'l4 4-4 4') + '" fill="none" stroke="' + MUTED + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
+        // colour chip, name, row count when collapsed; the chevron's place stays empty, as in presentation
+        var cy = mid;
         out.push('<rect x="25" y="' + n(cy - 4) + '" width="8" height="8" rx="2" fill="' + g.color + '"/>');
         var cnt = r.kind === 'summary' ? String(r.rows.length) : '';
         var cw = cnt ? L.measure(cnt, C.HEADER_SIZE * 0.88 + 'px ' + C.FONT_FAMILY) + 8 : 0;
@@ -508,7 +508,7 @@
       out.push('<text x="' + (22 + ind) + '" y="' + n(r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2 + C.HEADER_SIZE * 0.36) + '" font-size="' + C.HEADER_SIZE + '" font-weight="600" fill="' + INK + '">' + esc(L.fit(r.row.name, width - 32 - ind, font)) + '</text>');
       out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + width + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '"/>');
     });
-    out.push('<line x1="' + (width - 0.5) + '" y1="0" x2="' + (width - 0.5) + '" y2="' + H + '" stroke="#c9d1d9"/>');
+    out.push('<line x1="' + (width - 0.5) + '" y1="0" x2="' + (width - 0.5) + '" y2="' + H + '" stroke="' + LINE + '"/>');
     return out.join('');
   }
 

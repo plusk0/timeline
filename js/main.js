@@ -262,7 +262,7 @@
           '<div class="gh-line"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + '>' +
           '<button class="gh-chev" data-act="toggle" data-tip="' + (open ? 'Collapse group' : 'Expand group') + '" data-key="Alt+click: all groups" aria-expanded="' + open + '" aria-label="' + (open ? 'Collapse group' : 'Expand group') + '">' + I(open ? 'down' : 'next', 14) + '</button>' +
           '<span class="gh-chip"></span>' +
-          '<div class="gh-name" tabindex="0" role="button" aria-pressed="' + gsel + '" title="' + esc(g.name) + '&#10;Drag to move the group, double-click or F2 to rename">' + esc(g.name) + '</div>' +
+          '<div class="gh-name" tabindex="0" role="button" aria-pressed="' + gsel + '" data-tip="' + esc(g.name) + '&#10;Drag to move the group, double-click or F2 to rename">' + esc(g.name) + '</div>' +
           (open ? '' : '<span class="gh-count" data-tip="' + cnt + (cnt === 1 ? ' row' : ' rows') + ' in this group">' + cnt + '</span>') +
           '</div></div>';
       }
@@ -275,7 +275,7 @@
       return '<div class="rh' + (odd ? ' alt' : '') + (sel ? ' sel' : '') + (r.group ? ' in-group' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px' + (r.group ? ';--g:' + r.group.color : '') + '">' +
         '<label class="rh-chip" style="background:' + row.color + '" data-tip="Row colour">' +
         '<input type="color" value="' + row.color + '" tabindex="-1" style="opacity:0;width:0;height:0;border:0;padding:0;position:absolute"></label>' +
-        '<div class="rh-name" tabindex="0" role="button" aria-pressed="' + sel + '"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder (also into or out of a group), double-click or F2 to rename, Ctrl+click to select several">' + esc(row.name) + '</div>' +
+        '<div class="rh-name" tabindex="0" role="button" aria-pressed="' + sel + '"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' data-tip="' + esc(row.name) + '&#10;Drag to reorder (also into or out of a group), double-click or F2 to rename, Ctrl+click to select several">' + esc(row.name) + '</div>' +
         '<div class="rh-tools">' +
         '<button data-act="up" data-tip="Move row up"' + (first ? ' disabled' : '') + ' aria-label="Move row up">' + I('up', 15) + '</button>' +
         '<button data-act="down" data-tip="Move row down"' + (last ? ' disabled' : '') + ' aria-label="Move row down">' + I('down', 15) + '</button>' +
@@ -373,7 +373,7 @@
       TL.toolbar.fit();   // a longer title may need the room of the zoom readout
     }
     var name = TL.fileio.currentName();
-    els.title.title = name ? 'Title  (file: ' + name + ')' : 'Title';
+    els.title.setAttribute('data-tip', name ? 'Title  (file: ' + name + ')' : 'Title');
     document.title = (app.store.dirty ? '• ' : '') + (doc.title || 'Timeline');
     els.dirty.classList.toggle('on', app.store.dirty);
   }

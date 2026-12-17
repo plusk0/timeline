@@ -491,7 +491,7 @@
 
   // ---- colour helpers -----------------------------------------------------------------------
   function hexToRgb(h) {
-    h = (h || '#888888').replace('#', '');
+    h = (h || TL.model.FALLBACK_COLOR).replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
     var n = parseInt(h, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];

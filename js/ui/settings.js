@@ -81,13 +81,13 @@
       seg.setAttribute('aria-labelledby', lid);
       seg.setAttribute('data-key-name', g.key);
       g.options.forEach(function (o, oi) {
-        var b = TL.ui.el('button', o.icon ? 'has-icon' : '', o.icon ? I(o.icon, 16) : esc(o.text));
+        var b = TL.ui.el('button', '', o.icon ? I(o.icon, 16) : esc(o.text));
         b.type = 'button';
         b.setAttribute('role', 'radio');
         b.setAttribute('data-i', oi);
         b.setAttribute('data-tip', o.tip);
         b.setAttribute('aria-label', o.tip);
-        if (g.key === 'textSize') b.style.fontSize = [11, 12, 13.5, 13.5][oi] + 'px';
+        if (g.key === 'textSize') b.style.fontSize = [11, 12, 13.5, 15][oi] + 'px';
         seg.appendChild(b);
       });
       seg.addEventListener('click', function (e) {

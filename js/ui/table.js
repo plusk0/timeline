@@ -116,7 +116,7 @@
 
   function lineHTML(ev, rows, groups, f) {
     var r = rows[ev.rowId] || {}, g = r.groupId ? groups[r.groupId] : null;
-    var c = ev.color || r.color || '#888888';
+    var c = ev.color || r.color || TL.model.FALLBACK_COLOR;
     var dim = f && !f.hide && !f.match(ev);
     var moment = ev.end == null;
     var multi = /\n/.test(ev.notes || '');
@@ -129,7 +129,7 @@
     };
     return '<tr data-id="' + ev.id + '" class="' + (app.sel.has(ev.id) ? 'sel' : '') + (dim ? ' dim' : '') + '">' +
       '<td class="c-sw"><span class="tv-sw' + (moment ? ' moment' : '') + '" style="background:' + c + '"></span></td>' +
-      '<td class="c-row"><div class="tv-row" title="' + esc((g ? g.name + ' › ' : '') + (r.name || '')) + '">' +
+      '<td class="c-row"><div class="tv-row" data-tip="' + esc((g ? g.name + ' › ' : '') + (r.name || '')) + '">' +
         (g ? '<span class="tv-grp">' + esc(g.name) + '</span>' : '') + '<span class="tv-rn">' + esc(r.name || '') + '</span></div></td>' +
       '<td class="c-label">' + input('label', ev.label || '') + '</td>' +
       '<td class="c-time">' + input('start', T.format(ev.start, 'input'), ' inputmode="numeric" data-tip="YYYY-MM-DD HH:MM, DD.MM.YYYY, YYYY-MM or YYYY"') + '</td>' +

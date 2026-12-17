@@ -4,13 +4,13 @@
 (function () {
   var TL = window.TL = window.TL || {};
   var C = TL.layout.C;
-  var HEADER_MIN = 200, TITLE_H = 40;
+  var TITLE_H = 40, K = TL.render.COLORS;
 
   /** Builds a standalone SVG string. view = {start, msPerPx, width}. */
   function svg(doc, view, opts) {
     opts = opts || {};
     var lay = TL.layout.compute(doc, view, { filter: opts.filter || null });   // also applies doc.settings to C (sizes)
-    var HEADER_W = TL.layout.headerWidth(doc, HEADER_MIN);   // fits the row names, as in the editor
+    var HEADER_W = TL.layout.headerWidth(doc, C.HEADER_W);   // fits the row names, as in the editor
     var TOP_H = lay.topH;
     var W = HEADER_W + view.width;
     var bodyH = Math.max(lay.height, C.LANE_H + 2 * C.ROW_PAD);
@@ -28,21 +28,21 @@
       ' font-family="' + esc(C.FONT_FAMILY) + '" font-size="' + C.LABEL_SIZE + '" text-rendering="geometricPrecision">');
     s.push('<title>' + esc(doc.title || 'Timeline') + '</title>');
     s.push('<defs><clipPath id="tlClipBody"><rect x="0" y="0" width="' + view.width + '" height="' + (TOP_H + bodyH) + '"/></clipPath></defs>');
-    s.push('<rect width="' + W + '" height="' + H + '" fill="#ffffff"/>');
+    s.push('<rect width="' + W + '" height="' + H + '" fill="' + K.PAPER + '"/>');
     if (top) {
-      s.push('<text x="12" y="26" font-size="17" font-weight="600" fill="' + TL.render.INK + '">' + esc(doc.title || 'Timeline') + '</text>');
-      s.push('<text x="' + (W - 12) + '" y="26" font-size="12" fill="#5d6a77" text-anchor="end">' + esc(range) + '</text>');
+      s.push('<text x="12" y="26" font-size="17" font-weight="600" fill="' + K.INK + '">' + esc(doc.title || 'Timeline') + '</text>');
+      s.push('<text x="' + (W - 12) + '" y="26" font-size="12" fill="' + K.MUTED + '" text-anchor="end">' + esc(range) + '</text>');
     }
     // corner cell
-    s.push('<rect x="0" y="' + top + '" width="' + HEADER_W + '" height="' + TOP_H + '" fill="#f3f5f7"/>');
-    s.push('<line x1="0" y1="' + (top + TOP_H - 0.5) + '" x2="' + HEADER_W + '" y2="' + (top + TOP_H - 0.5) + '" stroke="#c9d1d9"/>');
+    s.push('<rect x="0" y="' + top + '" width="' + HEADER_W + '" height="' + TOP_H + '" fill="' + K.CHROME + '"/>');
+    s.push('<line x1="0" y1="' + (top + TOP_H - 0.5) + '" x2="' + HEADER_W + '" y2="' + (top + TOP_H - 0.5) + '" stroke="' + K.LINE + '"/>');
     s.push('<g transform="translate(' + HEADER_W + ',' + top + ')" clip-path="url(#tlClipBody)">');
     s.push(TL.render.axis(ctx));
     s.push('<g transform="translate(0,' + TOP_H + ')">' + TL.render.body(ctx) + '</g>');
     s.push('</g>');
     s.push('<g transform="translate(0,' + (top + TOP_H) + ')">' + TL.render.headers(ctx, HEADER_W) + '</g>');
-    s.push('<line x1="' + (HEADER_W - 0.5) + '" y1="' + top + '" x2="' + (HEADER_W - 0.5) + '" y2="' + H + '" stroke="#c9d1d9"/>');
-    s.push('<rect x="0.5" y="' + (top + 0.5) + '" width="' + (W - 1) + '" height="' + (H - top - 1) + '" fill="none" stroke="#c9d1d9"/>');
+    s.push('<line x1="' + (HEADER_W - 0.5) + '" y1="' + top + '" x2="' + (HEADER_W - 0.5) + '" y2="' + H + '" stroke="' + K.LINE + '"/>');
+    s.push('<rect x="0.5" y="' + (top + 0.5) + '" width="' + (W - 1) + '" height="' + (H - top - 1) + '" fill="none" stroke="' + K.LINE + '"/>');
     s.push('</svg>');
     return { text: s.join(''), width: W, height: H };
   }

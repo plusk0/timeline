@@ -245,7 +245,7 @@
     if (e.key === 'Escape' && !renaming) { e.stopPropagation(); e.preventDefault(); close(); if (anchor) anchor.focus(); }
   }
   function iconBtn(icon, tip, key, onClick) {
-    var b = TL.ui.el('button', 'tbtn', I(icon, 17));
+    var b = TL.ui.el('button', 'tbtn', I(icon, 16));
     b.type = 'button';
     b.setAttribute('data-tip', tip);
     b.setAttribute('aria-label', tip);
@@ -281,7 +281,7 @@
           return '<div class="vp-item" data-view="' + v.id + '">' +
             '<span class="vp-num"' + (i < 9 ? ' data-tip="Jump here" data-key="' + (i + 1) + '"' : '') + '>' + (i + 1) + '</span>' +
             '<div class="vp-text" tabindex="0" role="button" aria-label="' + esc((i + 1) + ': ' + v.name) + '">' +
-            '<div class="vp-name" title="' + esc(v.name) + '&#10;Double-click or F2 to rename, drag to reorder">' + esc(v.name) + '</div>' +
+            '<div class="vp-name" data-tip="' + esc(v.name) + '&#10;Double-click or F2 to rename, drag to reorder">' + esc(v.name) + '</div>' +
             (range === v.name ? '' : '<div class="vp-range">' + esc(range) + '</div>') + '</div>' +
             '<div class="vp-tools">' +
             '<button data-act="cap" data-tip="Update to the current view" aria-label="Update to the current view">' + I('capture', 15) + '</button>' +

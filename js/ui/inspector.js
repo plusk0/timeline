@@ -81,7 +81,8 @@
       b.type = 'button';
       b.style.background = c;
       b.setAttribute('aria-label', 'Colour ' + c);
-      b.title = c;
+      b.setAttribute('data-tip', 'Colour');
+      b.setAttribute('data-key', c);
       b.dataset.c = c;
       b.onclick = function () { set(c); };
       sw.appendChild(b);
@@ -111,7 +112,6 @@
       });
       if (shown && /^#[0-9a-f]{6}$/i.test(shown)) ci.value = shown;
       custom.classList.toggle('on', !!v && M.PALETTE.indexOf(v) < 0);
-      custom.style.boxShadow = v && M.PALETTE.indexOf(v) < 0 ? '0 0 0 2px #fff, 0 0 0 4px #1e2b38' : '';
       if (inh) inh.querySelector('input').checked = v == null;
     });
     return wrap;
@@ -130,13 +130,13 @@
   }
 
   function head(icon, text) {
-    var h = el('div', 'insp-head', '<span class="insp-kind">' + I(icon, 16) + esc(text) + '</span><span class="grow"></span>');
+    var h = el('div', 'insp-head', '<span class="insp-kind">' + I(icon, 16) + esc(text) + '</span>');
     return h;
   }
   function actions(list) {
     var a = el('div', 'insp-actions');
     list.forEach(function (x) {
-      if (x === 'grow') { a.appendChild(el('span', 'grow')).style.flex = '1'; return; }
+      if (x === 'grow') { a.appendChild(el('span', 'grow')); return; }
       var b = el('button', 'btn' + (x.danger ? ' danger' : '') + (x.label ? '' : ' icon-only'), (x.icon ? I(x.icon, 16) : '') + (x.label ? esc(x.label) : ''));
       b.type = 'button';
       if (x.tip) { b.setAttribute('data-tip', x.tip); b.setAttribute('aria-label', x.tip); }
@@ -298,7 +298,7 @@
   /** Collapsible "earliest start / latest end" section of an event. */
   function uncertaintyFields(id, ev) {
     var wrap = el('div', 'unc');
-    var tog = el('button', 'unc-toggle', '<span class="unc-pm">±</span><span class="unc-lbl">Uncertainty</span><span class="unc-sum"></span>' + I('down', 13));
+    var tog = el('button', 'unc-toggle', '<span class="unc-pm">±</span><span>Uncertainty</span><span class="unc-sum"></span>' + I('down', 13));
     tog.type = 'button';
     tog.setAttribute('data-tip', 'Earliest possible start and latest possible end');
     var body = el('div', 'field-pair unc-body');
@@ -374,7 +374,7 @@
     frag.appendChild(uncertaintyFields(id, ev));
 
     frag.appendChild(field('Row', rowSelect(function () { return ev().rowId; }, function (v) { commit('Move to row', id, { rowId: v }); })));
-    var fb = function () { var r = live(ev().rowId); return r ? r.color : '#888888'; };
+    var fb = function () { var r = live(ev().rowId); return r ? r.color : M.FALLBACK_COLOR; };
     frag.appendChild(field('Colour', colourField(function () { return ev().color; }, function (c) { commit('Colour', id, { color: c }); }, { fallback: fb })));
     frag.appendChild(tagField([id]));
     frag.appendChild(field('Notes', textInput(function () { return ev().notes || ''; }, function (v) { commit('Edit notes', id, { notes: v }); }, { multiline: true, spell: true })));
@@ -396,7 +396,7 @@
     frag.appendChild(field('Row', rowSelect(function () { var v = common('rowId'); return v === undefined ? null : v; },
       function (v) { commitMany('Move to row', ids, { rowId: v }); })));
     frag.appendChild(field('Colour', colourField(function () { var v = common('color'); return v === undefined ? '' : v; },
-      function (c) { commitMany('Colour', ids, { color: c }); }, { fallback: function () { return '#888888'; } })));
+      function (c) { commitMany('Colour', ids, { color: c }); }, { fallback: function () { return M.FALLBACK_COLOR; } })));
     frag.appendChild(tagField(ids));
     frag.appendChild(actions([
       { icon: 'duplicate', label: 'Duplicate', tip: 'Duplicate', key: 'Ctrl+D', onClick: TL.app.cmd.duplicateSel },
@@ -437,8 +437,7 @@
     frag.appendChild(field('Label', textInput(function () { return p().label || ''; }, function (v) { commit('Edit label', id, { label: v }); }, { spell: true })));
     frag.appendChild(field('Time', timeInput(function () { return p().time; }, function (t) { commit('Edit time', id, { time: t }); })));
     frag.appendChild(field('Colour', colourField(function () { return p().color; }, function (c) { if (c) commit('Colour', id, { color: c }); })));
-    var dash = el('label', 'check', '<input type="checkbox"> Dashed line');
-    dash.style.marginTop = '0';
+    var dash = el('label', 'check flush', '<input type="checkbox"> Dashed line');
     var cb = dash.querySelector('input');
     refresh(function () { cb.checked = !!p().dash; });
     cb.onchange = function () { commit('Line style', id, { dash: cb.checked }); };
@@ -479,11 +478,10 @@
     var l = function () { return live(id) || {}; };
     var frag = document.createDocumentFragment();
     frag.appendChild(head('link', 'Link'));
-    var ends = el('div', 'readout');
-    ends.style.cssText = 'height:auto;line-height:1.45;color:#1e2b38';
+    var ends = el('div', 'readout link-ends');
     refresh(function () {
       var a = live(l().from), b = live(l().to);
-      ends.innerHTML = esc(a ? a.label : '?') + ' <span style="color:#8a96a2">→</span> ' + esc(b ? b.label : '?');
+      ends.innerHTML = esc(a ? a.label : '?') + ' <span class="link-arrow">→</span> ' + esc(b ? b.label : '?');
     });
     frag.appendChild(field('From → To', ends));
     frag.appendChild(field('Label', textInput(function () { return l().label || ''; }, function (v) { commit('Edit label', id, { label: v }); }, { spell: true })));

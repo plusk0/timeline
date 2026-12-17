@@ -497,7 +497,7 @@
   }
 
   TL.model = {
-    PALETTE: PALETTE, newId: newId, normalizeColor: color,
+    PALETTE: PALETTE, FALLBACK_COLOR: '#888888', newId: newId, normalizeColor: color,
     createDocument: createDocument, addRow: addRow, addEvent: addEvent, addPhase: addPhase,
     addSpan: addSpan, addLink: addLink, find: find, index: index, update: update, remove: remove,
     SETTINGS: SETTINGS, SETTING_DEFAULTS: SETTING_DEFAULTS, defaultSettings: defaultSettings,

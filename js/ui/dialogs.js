@@ -35,7 +35,7 @@
     var t = e.target.closest && e.target.closest('[data-tip]');
     if (t === tipTarget) return;
     hideTip();
-    if (!t) return;
+    if (!t || e.buttons) return;   // not while dragging (rows, views)
     tipTarget = t;
     tipTimer = setTimeout(function () { if (tipTarget === t && document.contains(t)) showTip(t); }, 450);
   });
@@ -44,13 +44,13 @@
   ui.hideTip = hideTip;
 
   // ---- toasts --------------------------------------------------------------------------------
-  /** toast(text, {actions: [{label, onClick, quiet}], timeout}) → {close} */
+  /** toast(text, {actions: [{label, onClick, quiet}], timeout, tip}) → {close} */
   ui.toast = function (text, opts) {
     opts = opts || {};
     var box = document.getElementById('toasts');
     var t = el('div', 'toast');
     t.appendChild(el('span', null, esc(text)));
-    if (opts.title) t.title = opts.title;
+    if (opts.tip) t.setAttribute('data-tip', opts.tip);
     var closed = false;
     function close() { if (!closed) { closed = true; t.remove(); } }
     (opts.actions || []).forEach(function (a) {
@@ -183,8 +183,7 @@
 
   /** Yes/No confirm in the app's style. Resolves true/false. */
   ui.confirm = function (title, text, okLabel, danger) {
-    var body = text ? el('p', null, esc(text)) : null;
-    if (body) body.style.cssText = 'margin:0 0 6px;color:#5d6a77';
+    var body = text ? el('p', 'confirm-text', esc(text)) : null;
     return ui.modal({ title: title, body: body, buttons: [{ label: 'Cancel', value: false }, { label: okLabel || 'OK', primary: true, danger: !!danger, value: true }] })
       .then(function (v) { return v === true; });
   };
@@ -231,8 +230,7 @@
         s.value = String(mapping[f[0]] == null ? -1 : mapping[f[0]]);
       });
     }
-    var chk = el('label', 'check', '<input type="checkbox"> First row is header');
-    chk.style.marginTop = '0';
+    var chk = el('label', 'check flush', '<input type="checkbox"> First row is header');
     var cb = chk.querySelector('input');
     cb.checked = hasHeader;
     cb.onchange = function () { hasHeader = cb.checked; fillSelects(); drawPreview(); };

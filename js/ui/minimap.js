@@ -214,7 +214,7 @@
       var x0 = sc.xOf(ev.start), x1 = ev.end == null ? x0 : sc.xOf(ev.end);
       if (x1 < -2 || x0 > W + 2) return;
       var h = Math.min(b.h > 3 ? b.h - 1.5 : b.h, 8), y = b.y + (b.h - h) / 2;
-      g.fillStyle = ev.color || rowCol[ev.rowId] || '#888888';
+      g.fillStyle = ev.color || rowCol[ev.rowId] || TL.model.FALLBACK_COLOR;
       if (ev.end == null || x1 - x0 < 2) g.fillRect(Math.round(x0) - 1, y, 2, h);
       else g.fillRect(Math.max(-1, x0), y, Math.min(W + 1, x1) - Math.max(-1, x0), h);
     });
