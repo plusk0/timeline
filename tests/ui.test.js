@@ -264,3 +264,70 @@ test("minimap: crowded view markers are spread apart, in order, near their place
   assert.deepEqual(c.map((x) => x - 8), [0, 10, 20, 30]);
   assert.deepEqual(sp([], 10, 0, 10), []);
 });
+
+test("presentation fill: spare height is shared evenly, each row at most 2x its natural height", () => {
+  const f = layout.fillHeights;
+  assert.deepEqual(f([40, 40, 40], 120, 2), [40, 40, 40], "already full: unchanged");
+  assert.deepEqual(f([40, 40, 40], 100, 2), [40, 40, 40], "overflowing: unchanged (scrolls as before)");
+  assert.deepEqual(f([40, 40, 40], 180, 2), [60, 60, 60], "even share");
+  assert.deepEqual(f([40, 40, 40], 1000, 2), [80, 80, 80], "capped at 2x");
+  assert.deepEqual(f([40], 1000, 2), [80]);
+  assert.deepEqual(f([], 500, 2), []);
+  // even extra padding, not proportional; the small row is capped and hands its share on
+  assert.deepEqual(f([40, 96], 200, 2), [72, 128]);
+  assert.deepEqual(f([40, 96], 260, 2), [80, 180]);
+  // integers that never exceed the space; the remainder goes to the top rows
+  const h = f([40, 68, 40], 251, 2);
+  assert.ok(h.every(Number.isInteger));
+  assert.equal(h.reduce((a, b) => a + b, 0), 251);
+  assert.deepEqual(h, [75, 102, 74]);
+});
+
+test("presentation fill: stretch keeps lane blocks centred and moves boxes along", () => {
+  const doc = doc2();
+  const [r1, r2] = doc.rows;
+  const a = model.addEvent(doc, { rowId: r1.id, start: 0, end: 2 * H, label: "a" });
+  const b = model.addEvent(doc, { rowId: r1.id, start: H, end: 3 * H, label: "b" });   // second lane
+  const c = model.addEvent(doc, { rowId: r2.id, start: 0, end: null, label: "c" });
+  const nat = layout.compute(doc, view);
+  const lay = layout.stretch(layout.compute(doc, view), 1000, 2);
+  assert.deepEqual(lay.rows.map(r => r.h), nat.rows.map(r => 2 * r.h));
+  assert.equal(lay.height, 2 * nat.height);
+  assert.equal(lay.rows[1].y, lay.rows[0].h);
+  lay.rows.forEach((r, i) => {
+    assert.equal(r.pad, (r.h - nat.rows[i].h) / 2);
+  });
+  for (const e of [a, b, c]) {
+    const r = lay.rowById[e.rowId], r0 = nat.rowById[e.rowId], d = r.y + r.pad - r0.y;
+    assert.equal(lay.boxes[e.id].y, nat.boxes[e.id].y + d);
+    assert.equal(lay.boxes[e.id].cy, nat.boxes[e.id].cy + d);
+    assert.equal(lay.boxes[e.id].h, nat.boxes[e.id].h, "bars keep their thickness");
+  }
+  assert.equal(lay.boxes[b.id].y - lay.boxes[a.id].y, layout.C.LANE_H, "lanes keep their spacing");
+  assert.equal(layout.rowAt(lay, lay.rows[1].y + 1).row.id, r2.id, "hit-testing follows");
+  // already full: nothing moves
+  const full = layout.stretch(layout.compute(doc, view), nat.height - 5, 2);
+  assert.deepEqual(full.rows.map(r => [r.y, r.h, r.pad]), nat.rows.map(r => [r.y, r.h, 0]));
+});
+
+test("presentation fill: a basis (target heights of a jump) keeps the caps steady while lanes change", () => {
+  const f = layout.fillHeights;
+  // caps measured against the basis instead of the natural heights
+  assert.deepEqual(f([40, 96], 1000, 3, [96, 96]), [232, 288]);
+  assert.deepEqual(f([40, 68], 1000, 3, [54, null]), [148, 204], "missing basis entries fall back to the natural height");
+  // a lane appearing in a capped row: without a basis the row jumps by 3 lane heights, with one by one
+  assert.equal(f([68, 68], 1000, 3)[0] - f([40, 68], 1000, 3)[0], 3 * layout.C.LANE_H);
+  assert.equal(f([68, 68], 1000, 3, [68, 68])[0] - f([40, 68], 1000, 3, [68, 68])[0], layout.C.LANE_H);
+  // never more than the space there is
+  for (const nat of [[40, 68], [68, 68], [96, 40]]) {
+    assert.ok(f(nat, 300, 3, [68, 68]).reduce((a, b) => a + b, 0) <= 300);
+  }
+  // when the basis equals the natural heights nothing changes
+  assert.deepEqual(f([40, 96, 68], 700, 3, [40, 96, 68]), f([40, 96, 68], 700, 3));
+  // stretch passes it on
+  const doc = doc2();
+  model.addEvent(doc, { rowId: doc.rows[0].id, start: 0, end: H, label: "a" });
+  const nat = layout.compute(doc, view).rows.map(r => r.h);
+  const lay = layout.stretch(layout.compute(doc, view), 1000, 3, nat.map(h => h + layout.C.LANE_H));
+  assert.deepEqual(lay.rows.map(r => r.h), nat.map(h => h + 2 * (h + layout.C.LANE_H)));
+});

@@ -141,7 +141,7 @@
       }
       floating.forEach(function (b) { b.lane = Math.max(0, Math.min(lanes - 1, drag.lanes[b.ev.id] || 0)); });
       var h = lanes * C.LANE_H + 2 * C.ROW_PAD;
-      var rl = { row: row, index: ri, y: y, h: h, lanes: lanes };
+      var rl = { row: row, index: ri, y: y, h: h, lanes: lanes, pad: 0 };
       items.forEach(function (b) {
         b.y = y + C.ROW_PAD + b.lane * C.LANE_H + (C.LANE_H - C.BAR_H) / 2;
         b.h = C.BAR_H;
@@ -154,6 +154,61 @@
     });
     var band = markers(doc);
     return { rows: rowsOut, rowById: rowById, boxes: boxes, height: y, band: band, topH: C.AXIS_MAJOR + C.AXIS_MINOR + band.h };
+  }
+
+  /**
+   * Heights that fill `avail` px (presentation): the spare height is shared evenly between the rows
+   * (equal extra padding reads calmer than extra space in proportion to the lanes), but no row gets
+   * more extra than (maxF - 1) × its natural height; capped rows hand their share on to the others
+   * ("water filling"). Rows that already fill the space keep their heights. Integers, sum <= avail.
+   * `basis` (optional, px per row) replaces the natural heights as the measure of the caps: during an
+   * animated jump it holds the target's heights, so a lane appearing on the way changes the row by
+   * one lane height (as in the editor) instead of maxF lane heights.
+   */
+  function fillHeights(nat, avail, maxF, basis) {
+    var total = 0, k = nat.length;
+    nat.forEach(function (h) { total += h; });
+    var spare = Math.floor(avail - total);
+    if (!k || !(spare > 0)) return nat.slice();
+    var cap = nat.map(function (h, i) { return Math.max(0, (basis && basis[i] != null ? basis[i] : h) * (maxF - 1)); });
+    var order = cap.map(function (c, i) { return i; }).sort(function (a, b) { return cap[a] - cap[b]; });
+    var left = spare, s = Infinity;
+    for (var j = 0; j < order.length; j++) {
+      var share = left / (order.length - j);
+      if (cap[order[j]] >= share) { s = share; break; }
+      left -= cap[order[j]];
+    }
+    var extra = cap.map(function (c) { return Math.floor(Math.min(c, s)); });
+    var used = 0;
+    extra.forEach(function (e) { used += e; });
+    // hand the rounding remainder out one px at a time, top row first, as long as there is room
+    for (var i = 0; used < spare && i < k; i++) {
+      if (extra[i] + 1 <= cap[i]) { extra[i]++; used++; }
+    }
+    return nat.map(function (h, i) { return h + extra[i]; });
+  }
+
+  /**
+   * Presentation fill: stretches the rows of a computed layout so they fill `avail` px (see
+   * fillHeights). Each row's lane block stays vertically centred in its taller row (r.pad = the
+   * extra space above it); event boxes move along, lanes keep their spacing. Mutates and returns lay.
+   */
+  function stretch(lay, avail, maxF, basis) {
+    var nat = lay.rows.map(function (r) { return r.h; });
+    var hs = fillHeights(nat, avail, maxF || 3, basis);
+    var y = 0, shift = [];
+    lay.rows.forEach(function (r, i) {
+      var pad = Math.floor((hs[i] - r.h) / 2);
+      shift[i] = y - r.y + pad;
+      r.y = y; r.h = hs[i]; r.pad = pad;
+      y += r.h;
+    });
+    for (var id in lay.boxes) {
+      var b = lay.boxes[id], d = shift[b.rowIndex] || 0;
+      b.y += d; b.cy += d;
+    }
+    lay.height = y;
+    return lay;
   }
 
   /** Row layout at body y (clamped to first/last row), or null if there are no rows. */
@@ -193,7 +248,7 @@
   }
 
   TL.layout = {
-    C: C, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, rowAt: rowAt, markers: markers, clampX: clampX,
+    C: C, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, fillHeights: fillHeights, stretch: stretch, rowAt: rowAt, markers: markers, clampX: clampX,
     color: { mix: mix, luminance: luminance, deepen: deepen, hexToRgb: hexToRgb }
   };
 })();

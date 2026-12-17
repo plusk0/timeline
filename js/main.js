@@ -123,6 +123,7 @@
 
   // ---- rendering --------------------------------------------------------------------------------
   var frame = 0, inspectorDirty = false, topH = 0, clipY = null;
+  var FILL_MAX = 3;   // presentation: rows grow to at most this many times their natural height
   /** Schedule a render on the next animation frame. inspector=true forces an inspector rebuild. */
   app.invalidate = function (inspector) {
     if (inspector) inspectorDirty = true;
@@ -140,9 +141,13 @@
     view.width = bodyWidth();
     clampView();
     var lay = app.lay = L.compute(doc, view, app.dragLayout ? { drag: app.dragLayout } : null);
-    var bodyH = Math.max(lay.height, els.scroller.clientHeight);
-    // draw only the rows in (and one screen around) the visible part; see the scroll listener
+    // the axis height sets the scroller's height: update it before measuring the scroller
+    if (lay.topH !== topH) { topH = lay.topH; els.timeline.style.setProperty('--top-h', topH + 'px'); }
     var vh = els.scroller.clientHeight, st = els.scroller.scrollTop;
+    // presenting: few rows grow (up to FILL_MAX x) to fill the screen below the axis instead of leaving it empty
+    if (app.presenting) L.stretch(lay, vh, FILL_MAX, fillBasis(doc, view));
+    var bodyH = Math.max(lay.height, vh);
+    // draw only the rows in (and one screen around) the visible part; see the scroll listener
     clipY = { top: st - vh, bottom: st + 2 * vh };
     var single = app.sel.size === 1 ? app.sel.values().next().value : null;
     var pres = app.presenting;
@@ -157,7 +162,6 @@
     els.body.innerHTML = TL.render.body(ctx);
     els.axis.setAttribute('width', view.width);
     els.axis.setAttribute('height', lay.topH);
-    if (lay.topH !== topH) { topH = lay.topH; els.timeline.style.setProperty('--top-h', topH + 'px'); }
     els.axis.innerHTML = TL.render.axis(ctx);
     els.body.classList.toggle('tool-link', app.tool === 'link');
     renderHeaders(lay);
@@ -165,6 +169,22 @@
     TL.toolbar.update();
     TL.inspector.update(inspectorDirty);
     inspectorDirty = false;
+  }
+
+  /** Row heights the fill caps are measured against during an animated jump: blended from the
+   *  start's to the target's natural heights along the jump (both cached per jump), so the caps change
+   *  smoothly and a lane that comes or goes on the way moves things by one lane height, as in the
+   *  editor, not by FILL_MAX lane heights. null otherwise (the natural heights are used). */
+  var basisCache = null;
+  function fillBasis(doc, view) {
+    var j = TL.views.jump();
+    if (!j) { basisCache = null; return null; }
+    var c = basisCache, w = view.width;
+    var natural = function (r) {
+      return L.compute(doc, { start: r.start, msPerPx: (r.end - r.start) / w, width: w }).rows.map(function (x) { return x.h; });
+    };
+    if (!c || c.j !== j || c.doc !== doc || c.w !== w) c = basisCache = { j: j, doc: doc, w: w, a: natural(j.from), b: natural(j.to) };
+    return c.a.map(function (h, i) { return h + (c.b[i] - h) * j.e; });
   }
 
   function renderHeaders(lay) {
@@ -182,7 +202,7 @@
       return '<div class="rh' + (i % 2 ? ' alt' : '') + (sel ? ' sel' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px">' +
         '<label class="rh-chip" style="background:' + row.color + '" data-tip="Row colour">' +
         '<input type="color" value="' + row.color + '" tabindex="-1" style="opacity:0;width:0;height:0;border:0;padding:0;position:absolute"></label>' +
-        '<div class="rh-name" title="' + esc(row.name) + '&#10;Drag to reorder, double-click to rename">' + esc(row.name) + '</div>' +
+        '<div class="rh-name"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder, double-click to rename">' + esc(row.name) + '</div>' +
         '<div class="rh-tools">' +
         '<button data-act="up" data-tip="Move row up"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move row up">' + I('up', 15) + '</button>' +
         '<button data-act="down" data-tip="Move row down"' + (i === n - 1 ? ' disabled' : '') + ' aria-label="Move row down">' + I('down', 15) + '</button>' +

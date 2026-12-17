@@ -93,11 +93,11 @@
   }
 
   // ---- animated jumps ---------------------------------------------------------------------------
-  var anim = 0;
+  var anim = 0, jump = null;   // jump: { from, to, e } of the running animation (e = eased progress)
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-  function stop() { if (anim) { cancelAnimationFrame(anim); anim = 0; } }
+  function stop() { if (anim) { cancelAnimationFrame(anim); anim = 0; } jump = null; }
   /** Move the view to {start, end, scroll?}. instant skips the animation. */
   function animateTo(target, instant, done) {
     stop();
@@ -113,11 +113,13 @@
     }
     if (instant || reducedMotion()) { apply(target, sc1); if (done) done(); return; }
     var path = zoomPath(a, target), dur = duration(path.S), t0 = performance.now();
+    jump = { from: a, to: target, e: 0 };
     anim = requestAnimationFrame(function step(now) {
       var k = Math.min(1, (now - t0) / dur), e = ease(k);
+      jump.e = k < 1 ? e : 1;
       apply(k < 1 ? path.at(e) : target, Math.round(sc0 + (sc1 - sc0) * e));
       if (k < 1) anim = requestAnimationFrame(step);
-      else { anim = 0; if (done) done(); }
+      else { anim = 0; jump = null; if (done) done(); }
     });
   }
 
@@ -398,6 +400,8 @@
     activeIndex: activeIndex, jumpTo: jumpTo, next: function () { return step(1); }, prev: function () { return step(-1); },
     first: function () { return jumpTo(0); }, last: function () { return jumpTo(list().length - 1); },
     animateTo: animateTo, stop: stop, isAnimating: function () { return !!anim; },
+    /** The running animated jump: { from, to: {start, end}, e: eased progress 0..1 }, or null. */
+    jump: function () { return anim ? jump : null; },
     capture: capture, recapture: recapture, rename: rename, move: move, remove: remove,
     open: open, close: close, toggle: toggle, isOpen: isOpen, refresh: refresh, docChanged: docChanged, reset: reset
   };

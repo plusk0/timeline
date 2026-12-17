@@ -166,8 +166,19 @@ Notes on the UI internals other modules rely on:
     Full screen via `requestFullscreen`, falling back to hiding the chrome only. The timeline is
     scaled with CSS `zoom` (`app.uiScale = scaleFor(w, h)`: min(w/1280, h/720) within 1–3), so every
     16:9 screen shows the 1280×720 layout, enlarged; pointer coordinates are divided by it. The
-    indicator pill is scaled by 0.8 × that. The shown range is locked and re-applied when the screen size changes, until the user
-    pans/zooms.
+    indicator pill is scaled by 0.8 × that. Rows fill the screen: after `compute`, the live render
+    calls `TL.layout.stretch(lay, scroller.clientHeight, FILL_MAX = 3, basis)` (presenting only;
+    editor, exports and print use the natural layout; `--top-h` is set before the scroller is
+    measured). `fillHeights` shares the spare height evenly between rows, each at most 3× its natural
+    height (water filling, integer px, sum ≤ available); nothing changes when the rows already fill
+    the screen. Lane blocks stay centred (`row.pad` = space above them, also used as the header
+    name's top margin); boxes move along, so links, hit-testing and `rowAt` follow. Heights depend
+    only on the doc, the zoom's lane counts and the available height, so they are recomputed on every
+    render (resize, full screen, minimap toggle). During an animated jump (`TL.views.jump()` =
+    `{from, to, e}`) the caps are measured against `basis`, the natural heights of the start and
+    target views blended by the eased progress (cached per jump), so a lane that appears on the way
+    moves things by one lane height as in the editor, not by three; at rest `basis` is null. The
+    shown range is locked and re-applied when the screen size changes, until the user pans/zooms.
   - `TL.minimap`: canvas strip in the third grid row of `.timeline`. The document layer is drawn to
     an offscreen canvas only when the doc or size changes (`docChanged()`); each render only blits
     it and draws the viewport frame. Shown state in localStorage (`timeline.minimap`) for the
