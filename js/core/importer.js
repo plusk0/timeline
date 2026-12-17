@@ -68,28 +68,36 @@
     return parseCSV(text, /\.tsv$/.test(n) ? "\t" : null);
   }
 
+  // Aliases are tried in order (earlier = preferred), exact header matches before prefix matches.
   var ALIASES = {
-    row: ["row", "group", "lane", "process", "track", "category", "zeile", "gruppe", "prozess", "spur", "kategorie", "bereich", "akteur", "actor"],
-    label: ["label", "title", "name", "event", "text", "titel", "bezeichnung", "ereignis", "beschriftung"],
-    start: ["start", "begin", "from", "date", "start date", "start time", "beginn", "von", "datum", "anfang", "zeitpunkt", "startdatum"],
-    end: ["end", "finish", "to", "until", "end date", "end time", "ende", "bis", "enddatum"],
+    startMin: ["earliest start", "earliest", "start min", "start earliest", "frühester beginn", "fruehester beginn", "frühestens", "beginn frühestens"],
+    endMax: ["latest end", "latest", "end max", "end latest", "spätestes ende", "spaetestes ende", "spätestens", "ende spätestens"],
+    start: ["start", "begin", "beginn", "von", "from", "date", "start date", "start time", "datum", "anfang", "zeitpunkt", "startdatum"],
+    end: ["end", "ende", "bis", "finish", "to", "until", "end date", "end time", "enddatum"],
+    label: ["label", "title", "name", "event", "ereignis", "titel", "bezeichnung", "beschriftung", "text"],
+    row: ["row", "zeile", "lane", "process", "prozess", "track", "spur", "akteur", "actor", "category", "kategorie", "bereich", "group", "gruppe"],
+    group: ["row group", "group", "gruppe", "obergruppe", "parent", "parent group"],
+    tags: ["tags", "tag", "schlagwörter", "schlagworte", "stichworte", "keywords"],
     color: ["color", "colour", "farbe"],
-    notes: ["notes", "note", "comment", "details", "notiz", "notizen", "kommentar", "anmerkung", "beschreibung", "bemerkung"]
+    notes: ["notes", "note", "notizen", "notiz", "comment", "kommentar", "details", "anmerkung", "beschreibung", "bemerkung"]
   };
+  var FIELDS = ["startMin", "endMax", "start", "end", "label", "row", "group", "tags", "color", "notes"];
 
   function norm(s) { return String(s || "").toLowerCase().replace(/[_\-.:]+/g, " ").replace(/\s+/g, " ").trim(); }
 
+  /** Column index per field (-1 = none). A "Group" column alone is taken as the row. */
   function guessMapping(header) {
     var h = (header || []).map(norm);
     var used = {}, map = {};
-    // exact matches first, then "starts with" matches, in field priority order
-    ["start", "end", "label", "row", "color", "notes"].forEach(function (field) {
+    FIELDS.forEach(function (field) {
       var idx = -1;
       for (var pass = 0; pass < 2 && idx < 0; pass++) {
-        for (var i = 0; i < h.length; i++) {
-          if (used[i]) continue;
-          var hit = ALIASES[field].some(function (a) { return pass === 0 ? h[i] === a : h[i].indexOf(a) === 0; });
-          if (hit) { idx = i; break; }
+        for (var a = 0; a < ALIASES[field].length && idx < 0; a++) {
+          var alias = ALIASES[field][a];
+          for (var i = 0; i < h.length; i++) {
+            if (used[i]) continue;
+            if (pass === 0 ? h[i] === alias : h[i].indexOf(alias) === 0) { idx = i; break; }
+          }
         }
       }
       if (idx >= 0) used[idx] = true;
@@ -114,19 +122,24 @@
 
   function apply(doc, table, mapping, opts) {
     opts = opts || {};
-    var res = { added: 0, skipped: 0, rowsCreated: 0, errors: [] };
+    var res = { added: 0, skipped: 0, rowsCreated: 0, groupsCreated: 0, errors: [] };
     if (!table || !table.length) return res;
     var m = mapping || guessMapping(table[0]);
     if (m.start == null || m.start < 0) { res.errors.push("No start column selected."); return res; }
     var start = opts.hasHeader === false ? 0 : 1;
     var rowsByName = {};
     doc.rows.forEach(function (r) { rowsByName[r.name.trim().toLowerCase()] = r; });
+    var groupsByName = {};
+    (doc.groups || []).forEach(function (g) { groupsByName[g.name.trim().toLowerCase()] = g; });
     var defaultRow = null;
     // a brand-new document has one empty placeholder row: reuse it, or drop it if unused
     var placeholder = doc.rows.length === 1 && !doc.events.length ? doc.rows[0] : null;
     var placeholderUsed = false;
 
-    function cell(line, idx) { return idx != null && idx >= 0 && idx < line.length ? line[idx] : ""; }
+    function cell(line, idx) {
+      var v = idx != null && idx >= 0 && idx < line.length ? line[idx] : "";
+      return /^'[=+\-@]/.test(v) ? v.slice(1) : v;   // undo the exporter's formula guard
+    }
 
     for (var i = start; i < table.length; i++) {
       var line = table[i];
@@ -154,10 +167,23 @@
         }
         row = defaultRow;
       }
+      var groupName = cell(line, m.group).trim();
+      if (groupName && !row.groupId) {
+        var g = groupsByName[groupName.toLowerCase()];
+        if (!g) {   // a group needs at least one row, so it is created together with this one
+          g = TL.model.addGroup(doc, { name: groupName }, [row.id]);
+          groupsByName[groupName.toLowerCase()] = g; res.groupsCreated++;
+        } else {
+          TL.model.setRowGroup(doc, row.id, g.id);
+        }
+      }
       TL.model.addEvent(doc, {
         rowId: row.id,
         label: cell(line, m.label) || "Event",
         start: s, end: e,
+        startMin: cellTime(cell(line, m.startMin)),
+        endMax: cellTime(cell(line, m.endMax)),
+        tags: cell(line, m.tags),
         color: TL.model.normalizeColor(cell(line, m.color)),
         notes: cell(line, m.notes)
       });
@@ -169,6 +195,6 @@
 
   TL.importer = {
     readTable: readTable, parseCSV: parseCSV, detectDelimiter: detectDelimiter,
-    guessMapping: guessMapping, apply: apply, cellTime: cellTime
+    FIELDS: FIELDS, guessMapping: guessMapping, apply: apply, cellTime: cellTime
   };
 })();

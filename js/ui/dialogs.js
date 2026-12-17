@@ -65,42 +65,65 @@
   };
 
   // ---- popup menu ----------------------------------------------------------------------------
-  /** menu(anchorEl, [{icon, label, key, onClick}]) */
-  ui.menu = function (anchor, items) {
+  /**
+   * menu(anchorEl, items, opts?) with items {icon, label, key, onClick, checked, disabled},
+   * { sep: true } (divider) or { heading: 'text' } (small section title). A second click on the
+   * anchor closes the menu. opts.label = accessible name of the menu.
+   */
+  var lastClose = { anchor: null, t: 0 };
+  ui.menu = function (anchor, items, opts) {
+    var again = lastClose.anchor === anchor && Date.now() - lastClose.t < 400;
     closeMenu();
+    if (again) return;   // the pointerdown on the anchor just closed it: the click must not reopen it
     var m = el('div', 'menu');
     m.setAttribute('role', 'menu');
+    if (opts && opts.label) m.setAttribute('aria-label', opts.label);
+    var checks = items.some(function (it) { return it.checked != null; });
     items.forEach(function (it) {
-      var b = el('button', null, (it.icon ? TL.icons.get(it.icon, 16) : '') + '<span>' + esc(it.label) + '</span>' + (it.key ? '<kbd>' + esc(it.key) + '</kbd>' : ''));
-      b.setAttribute('role', 'menuitem');
-      b.onclick = function () { closeMenu(); it.onClick(); };
+      if (it.sep) { var hr = el('div', 'menu-sep'); hr.setAttribute('role', 'separator'); m.appendChild(hr); return; }
+      if (it.heading) { m.appendChild(el('div', 'menu-head', esc(it.heading))); return; }
+      var icon = checks ? (it.checked ? TL.icons.get('check', 16) : '<span class="icon-gap"></span>') : (it.icon ? TL.icons.get(it.icon, 16) : '');
+      var b = el('button', it.checked ? 'checked' : null, icon + '<span>' + esc(it.label) + '</span>' + (it.key ? '<kbd>' + esc(it.key) + '</kbd>' : ''));
+      b.type = 'button';
+      b.setAttribute('role', checks ? 'menuitemradio' : 'menuitem');
+      if (checks) b.setAttribute('aria-checked', it.checked ? 'true' : 'false');
+      if (it.disabled) b.disabled = true;
+      b.onclick = function () { closeMenu(); anchor.focus(); it.onClick(); };
       m.appendChild(b);
     });
     document.body.appendChild(m);
     var r = anchor.getBoundingClientRect();
-    var x = Math.min(r.left, window.innerWidth - m.offsetWidth - 8);
+    var x = Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8));
     m.style.left = x + 'px';
     m.style.top = (r.bottom + 4) + 'px';
     openMenu = m;
-    var first = m.querySelector('button');
+    anchor.setAttribute('aria-expanded', 'true');
+    var first = m.querySelector('button.checked') || m.querySelector('button:not([disabled])');
     if (first) first.focus();
     setTimeout(function () {
       document.addEventListener('pointerdown', outside, true);
       document.addEventListener('keydown', onKey, true);
     });
-    function outside(e) { if (!m.contains(e.target)) closeMenu(); }
+    function outside(e) {
+      if (m.contains(e.target)) return;
+      if (anchor.contains(e.target)) lastClose = { anchor: anchor, t: Date.now() };
+      closeMenu();
+    }
     function onKey(e) {
-      if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor.focus(); }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        var bs = Array.prototype.slice.call(m.querySelectorAll('button'));
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeMenu(); anchor.focus(); }
+      if (e.key === 'Tab') closeMenu();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        var bs = Array.prototype.slice.call(m.querySelectorAll('button:not([disabled])'));
         var i = bs.indexOf(document.activeElement);
-        bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+        var j = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
+        if (bs[j]) bs[j].focus();
         e.preventDefault();
       }
     }
     m._cleanup = function () {
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('keydown', onKey, true);
+      anchor.setAttribute('aria-expanded', 'false');
     };
   };
   var openMenu = null;
@@ -166,7 +189,9 @@
   };
 
   // ---- import dialog -------------------------------------------------------------------------
-  var FIELDS = [['row', 'Row'], ['label', 'Label'], ['start', 'Start'], ['end', 'End'], ['color', 'Colour'], ['notes', 'Notes']];
+  // every field TL.importer knows (TL.importer.FIELDS), in reading order: where, what, when, more
+  var FIELDS = [['group', 'Group'], ['row', 'Row'], ['label', 'Label'], ['start', 'Start'], ['end', 'End'],
+    ['startMin', 'Earliest start'], ['endMax', 'Latest end'], ['tags', 'Tags'], ['color', 'Colour'], ['notes', 'Notes']];
 
   function colName(i) {
     var s = ''; i++;

@@ -1,4 +1,6 @@
-/* TL.exporter — standalone SVG / PNG / Print(PDF) of the current visible time range, all rows. */
+/* TL.exporter (UI part) — standalone SVG / PNG / Print(PDF) of the current visible time range, all
+ * rows. Extends the core TL.exporter (CSV, js/core/exporter.js). opts.filter = TL.filter.current():
+ * hidden events stay hidden, dimmed ones stay dimmed (the export shows what the timeline shows). */
 (function () {
   var TL = window.TL = window.TL || {};
   var C = TL.layout.C;
@@ -7,7 +9,7 @@
   /** Builds a standalone SVG string. view = {start, msPerPx, width}. */
   function svg(doc, view, opts) {
     opts = opts || {};
-    var lay = TL.layout.compute(doc, view);   // also applies doc.settings to C (sizes)
+    var lay = TL.layout.compute(doc, view, { filter: opts.filter || null });   // also applies doc.settings to C (sizes)
     var HEADER_W = TL.layout.headerWidth(doc, HEADER_MIN);   // fits the row names, as in the editor
     var TOP_H = lay.topH;
     var W = HEADER_W + view.width;
@@ -49,16 +51,16 @@
     return (doc.title || 'timeline').replace(/[\\/:*?"<>|]+/g, '').trim().replace(/\s+/g, '_') || 'timeline';
   }
 
-  function exportSVG(doc, view) {
-    var r = svg(doc, view);
+  function exportSVG(doc, view, opts) {
+    var r = svg(doc, view, opts);
     var blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n', r.text], { type: 'image/svg+xml' });
     TL.fileio.download(blob, baseName(doc) + '.svg');
   }
 
   /** Renders the SVG onto a canvas at `scale`x and downloads a PNG. Resolves when done. */
-  function exportPNG(doc, view, scale) {
+  function exportPNG(doc, view, scale, opts) {
     scale = scale || 2;
-    var r = svg(doc, view);
+    var r = svg(doc, view, opts);
     return new Promise(function (resolve, reject) {
       var img = new Image();
       // data: URL rather than blob: — works from file:// without tainting the canvas
@@ -85,13 +87,18 @@
   }
 
   /** Puts the SVG into #printArea and opens the print dialog (user picks "Save as PDF"). */
-  function print(doc, view) {
+  function print(doc, view, opts) {
     var area = document.getElementById('printArea');
-    area.innerHTML = svg(doc, view).text;
+    area.innerHTML = svg(doc, view, opts).text;
     var cleanup = function () { area.innerHTML = ''; window.removeEventListener('afterprint', cleanup); };
     window.addEventListener('afterprint', cleanup);
     setTimeout(function () { window.print(); }, 30);
   }
 
-  TL.exporter = { svg: svg, exportSVG: exportSVG, exportPNG: exportPNG, print: print };
+  TL.exporter = TL.exporter || {};
+  TL.exporter.svg = svg;
+  TL.exporter.exportSVG = exportSVG;
+  TL.exporter.exportPNG = exportPNG;
+  TL.exporter.print = print;
+  TL.exporter.baseName = baseName;
 })();

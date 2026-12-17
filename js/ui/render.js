@@ -11,6 +11,7 @@
 
   var INK = '#1e2b38', MUTED = '#5d6a77', HAIR = '#dfe4e9', GRID = '#edf0f3', GRID_MAJOR = '#d9dfe5';
   var STRIPE = '#f8f9fb', ACCENT = '#1659c7', RULER = '#24323f';
+  var DIM = 0.22;   // opacity of events that do not match the filter (dim mode)
   TL.render = { INK: INK, ACCENT: ACCENT };
 
   function esc(s) {
@@ -22,8 +23,21 @@
 
   function timeTip(ev) {
     var f = TL.time.format;
-    if (ev.end == null) return f(ev.start, 'short');
-    return f(ev.start, 'short') + ' – ' + f(ev.end, 'short') + '  (' + TL.time.formatDuration(ev.end - ev.start) + ')';
+    var main = ev.end == null ? f(ev.start, 'short')
+      : f(ev.start, 'short') + ' – ' + f(ev.end, 'short') + '  (' + TL.time.formatDuration(ev.end - ev.start) + ')';
+    var u = uncertaintyText(ev);
+    return u ? main + '\n' + u : main;
+  }
+  /** "Starts between 14 Oct 1962 and 16 Oct 1962" / "Between … and …" (milestones), or ''. */
+  function uncertaintyText(ev) {
+    var f = function (t) { return TL.time.format(t, 'short'); }, out = [];
+    if (ev.end == null) {
+      if (ev.startMin == null && ev.endMax == null) return '';
+      return 'Between ' + f(ev.startMin != null ? ev.startMin : ev.start) + ' and ' + f(ev.endMax != null ? ev.endMax : ev.start);
+    }
+    if (ev.startMin != null) out.push('Starts between ' + f(ev.startMin) + ' and ' + f(ev.start));
+    if (ev.endMax != null) out.push('Ends between ' + f(ev.end) + ' and ' + f(ev.endMax));
+    return out.join('\n');
   }
 
   function visibleTicks(view) {
@@ -109,6 +123,10 @@
     var xsAll = [sx, tx, a.x0, b.x1];
     return { d: c.d, head: head, mx: c.mx, my: c.my, minX: Math.min.apply(null, xsAll), maxX: Math.max.apply(null, xsAll) };
   }
+
+  /** x of the link handle of a selected event: right of everything it draws (label, tail). */
+  function handleX(b) { return Math.max(L.rightEdge(b), b.ux1 != null ? b.ux1 : -Infinity) + 11; }
+  TL.render.handleX = handleX;
 
   // ---- axis + marker band -------------------------------------------------------------------
   /** ctx: {doc, view, sel, live, lay}. Draws ruler (major), ticks (minor) and the marker band. */
@@ -233,10 +251,16 @@
     // Row stripes and separators
     out.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#ffffff" data-bg="1">' +
       (ctx.live && ctx.emptyTip ? '<title>' + esc(ctx.emptyTip) + '</title>' : '') + '</rect>');
-    lay.rows.forEach(function (r) {
+    var parity = 0;
+    (lay.slots || lay.rows).forEach(function (r) {
+      var odd = r.kind !== 'band' && (parity++ % 2 === 1);
       if (!visY(r.y, r.y + r.h)) return;
-      if (sel.has(r.row.id)) out.push('<rect x="0" y="' + r.y + '" width="' + W + '" height="' + r.h + '" fill="#eef3fc" data-bg="1"/>');
-      else if (r.index % 2 === 1) out.push('<rect x="0" y="' + r.y + '" width="' + W + '" height="' + r.h + '" fill="' + STRIPE + '" data-bg="1"/>');
+      if (r.kind === 'band' || r.kind === 'summary') {
+        var g = r.group, gs = sel.has(g.id);
+        out.push('<rect x="0" y="' + r.y + '" width="' + W + '" height="' + r.h + '" fill="' + (gs ? '#eef3fc' : col.mix(g.color, '#ffffff', r.kind === 'band' ? 0.9 : 0.95)) + '" data-bg="1"/>');
+        if (r.kind === 'band') out.push('<line x1="0" y1="' + (r.y + 0.5) + '" x2="' + W + '" y2="' + (r.y + 0.5) + '" stroke="' + col.mix(g.color, '#ffffff', 0.6) + '" pointer-events="none"/>');
+      } else if (sel.has(r.row.id)) out.push('<rect x="0" y="' + r.y + '" width="' + W + '" height="' + r.h + '" fill="#eef3fc" data-bg="1"/>');
+      else if (odd) out.push('<rect x="0" y="' + r.y + '" width="' + W + '" height="' + r.h + '" fill="' + STRIPE + '" data-bg="1"/>');
       out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + W + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '" pointer-events="none"/>');
     });
 
@@ -277,16 +301,56 @@
     });
 
     // Events (dragged events float on top of the others)
-    var boxes = lay.boxes, evOut = [], floatOut = [], selOut = [];
+    var boxes = lay.boxes, evOut = [], floatOut = [], selOut = [], fades = {}, miniTop = [];
+    var fadeId = function (c, side) {
+      var k = c.replace('#', '') + side;
+      fades[k] = c;
+      return 'url(#tlFade' + (ctx.live ? '' : 'X') + k + ')';
+    };
     ctx.doc.events.forEach(function (ev) {
       var b = boxes[ev.id];
       if (!b) return;
-      var right = L.rightEdge(b);
-      if (right < -10 || b.x0 > W + 10 || !visY(b.y - 6, b.y + b.h + 6)) return;
+      var right = Math.max(L.rightEdge(b), b.ux1 != null ? b.ux1 : -Infinity);
+      var left = b.ux0 != null ? Math.min(b.ux0, b.x0) : b.x0;
+      if (right < -10 || left > W + 10 || !visY(b.y - 6, b.y + b.h + 6)) return;
       var isSel = sel.has(ev.id), isFrom = ctx.linkFrom === ev.id;
       var c = b.color, deep = col.deepen(c), s = [];
       var bx0 = L.clampX(b.x0, W), bx1 = L.clampX(b.x1, W);
-      s.push('<g data-id="' + ev.id + '" data-kind="event"' + (b.floating ? ' opacity=".92"' : '') + '>');
+      var op = b.floating ? 0.92 : b.dim ? DIM : 1;
+      s.push('<g data-id="' + ev.id + '" data-kind="event"' + (op < 1 ? ' opacity="' + op + '"' : '') + '>');
+      if (b.mini) {
+        // collapsed group: small marks only, no label
+        // solid marks in the event colours (a filter dims them like full events, so "collapsed"
+        // and "does not match" stay distinguishable); a white rim separates touching marks
+        if (b.moment) {
+          var md = b.h / 2 + 2, mx = n(b.cx), my = n(b.cy);
+          s.push('<path data-part="move" d="M' + mx + ' ' + n(my - md) + 'L' + n(b.cx + md) + ' ' + my + 'L' + mx + ' ' + n(b.cy + md) + 'L' + n(b.cx - md) + ' ' + my + 'Z" fill="' + c + '" stroke="#ffffff" stroke-width="1.25" stroke-linejoin="round"/>');
+        } else {
+          var mw = Math.max(bx1 - bx0, 3);
+          s.push('<rect data-part="move" x="' + n(bx0) + '" y="' + n(b.y) + '" width="' + n(mw) + '" height="' + b.h + '" rx="' + n(Math.min(b.h / 2, mw / 2)) + '" fill="' + col.mix(c, '#ffffff', 0.25) + '" stroke="#ffffff" stroke-width="1"/>' +
+            (mw >= 8 ? '<rect x="' + n(bx0) + '" y="' + n(b.y) + '" width="3" height="' + b.h + '" rx="1.5" fill="' + deep + '" pointer-events="none"/>' : ''));
+        }
+        s.push('<title>' + esc((ev.label ? ev.label + '\n' : '') + timeTip(ev) + '\n' + b.row.name) + '</title></g>');
+        (b.moment ? miniTop : evOut).push(s.join(''));   // small diamonds stay on top of the thin bars
+        if (isSel || isFrom) {
+          selOut.push('<rect x="' + n(bx0 - 2.5) + '" y="' + n(b.y - 2.5) + '" width="' + n(Math.max(bx1 - bx0, 2) + 5) + '" height="' + (b.h + 5) + '" rx="3" fill="none" stroke="' + ACCENT + '" stroke-width="1.75"' + (isFrom && !isSel ? ' stroke-dasharray="3 2"' : '') + ' pointer-events="none"/>');
+        }
+        return;
+      }
+      // uncertainty: fading tails from the earliest start to the start and from the end to the
+      // latest end, thinner than the bar, so the solid bar still reads as "most likely"
+      if (b.ux0 != null || b.ux1 != null) {
+        var th = b.moment ? 3 : Math.max(4, Math.round(b.h * 0.36)), ty0 = n(b.cy - th / 2);
+        var a0 = b.moment ? b.cx : b.x0, a1 = b.moment ? b.cx : b.x1;
+        if (b.ux0 != null && b.ux0 < a0) {
+          var t0 = L.clampX(b.ux0, W), t1 = L.clampX(a0, W);
+          s.push('<rect data-part="move" x="' + n(t0) + '" y="' + ty0 + '" width="' + n(Math.max(t1 - t0, 0.5)) + '" height="' + th + '" fill="' + fadeId(c, 'L') + '"/>');
+        }
+        if (b.ux1 != null && b.ux1 > a1) {
+          var t2 = L.clampX(a1, W), t3 = L.clampX(b.ux1, W);
+          s.push('<rect data-part="move" x="' + n(t2) + '" y="' + ty0 + '" width="' + n(Math.max(t3 - t2, 0.5)) + '" height="' + th + '" fill="' + fadeId(c, 'R') + '"/>');
+        }
+      }
       if (b.moment) {
         var d = C.DIAMOND, x = n(b.cx), y = n(b.cy);
         s.push('<path data-part="move" d="M' + x + ' ' + n(y - d - 1) + 'L' + n(x + d) + ' ' + y + 'L' + x + ' ' + n(y + d + 1) + 'L' + n(x - d) + ' ' + y + 'Z" fill="' + c + '" stroke="' + deep + '" stroke-width="1.25"/>');
@@ -340,12 +404,14 @@
     ctx.doc.links.forEach(function (l) {
       var a = boxes[l.from], b = boxes[l.to];
       if (!a || !b) return;
+      if (a.mini && b.mini && a.slot === b.slot) return;    // both inside one collapsed group
       if (!visY(Math.min(a.y, b.y) - 24, Math.max(a.y + a.h, b.y + b.h) + 24)) return;
       var r = routeLink(a, b, W);
       if (r.maxX < -50 || r.minX > W + 50) return;
       var isSel = sel.has(l.id);
       var color = isSel ? ACCENT : (l.color || '#555555');
-      var g = '<g data-id="' + l.id + '" data-kind="link">';
+      var ldim = (a.dim || b.dim) && !isSel ? ' opacity="' + DIM + '"' : '';
+      var g = '<g data-id="' + l.id + '" data-kind="link"' + ldim + '>';
       if (ctx.live) g += '<path d="' + r.d + '" fill="none" stroke="transparent" stroke-width="9"/>';
       g += '<path d="' + r.d + '" fill="none" stroke="' + color + '" stroke-width="' + (isSel ? 2 : 1.4) + '" stroke-opacity="' + (isSel ? 1 : 0.85) + '" pointer-events="none"/>' +
         '<path d="' + r.head + '" fill="' + color + '" pointer-events="none"/>';
@@ -353,12 +419,13 @@
       linkOut.push(g);
       if (l.label) {
         // labels go above the events (white halo), the lines below them
-        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"><text x="' + n(r.mx) + '" y="' + n(r.my + C.LINK_SIZE * 0.32) + '" font-size="' + C.LINK_SIZE + '" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text></g>');
+        linkLabels.push('<g data-id="' + l.id + '" data-kind="link"' + ldim + '><text x="' + n(r.mx) + '" y="' + n(r.my + C.LINK_SIZE * 0.32) + '" font-size="' + C.LINK_SIZE + '" text-anchor="middle" fill="' + col.deepen(color) + '" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round"' + (isSel ? ' font-weight="600"' : '') + '>' + esc(l.label) + '</text></g>');
       }
     });
 
     out.push(linkOut.join(''));
     out.push(evOut.join(''));
+    out.push(miniTop.join(''));
     out.push(linkLabels.join(''));
     out.push(selOut.join(''));
     out.push(floatOut.join(''));
@@ -366,11 +433,41 @@
     // Link handle on a single selected event (live only)
     if (ctx.live && ctx.handleFor && boxes[ctx.handleFor]) {
       var hb = boxes[ctx.handleFor];
-      var hx = L.rightEdge(hb) + 11;
+      var hx = handleX(hb);
       out.push('<g data-id="' + hb.ev.id + '" data-kind="event" data-part="handle" class="link-handle">' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="9" fill="transparent"/>' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="5" fill="#ffffff" stroke="' + ACCENT + '" stroke-width="1.75"/>' +
         '<circle cx="' + n(hx) + '" cy="' + n(hb.cy) + '" r="1.8" fill="' + ACCENT + '"/></g>');
+    }
+    // drag handles at the ends of the uncertainty tails of the single selected event (live only)
+    if (ctx.live && ctx.handleFor && boxes[ctx.handleFor] && !boxes[ctx.handleFor].mini) {
+      var ub = boxes[ctx.handleFor], uh = Math.max(10, ub.h - 2);
+      [['umin', ub.ux0], ['umax', ub.ux1]].forEach(function (u) {
+        if (u[1] == null || u[1] < -10 || u[1] > W + 10) return;
+        // no handle on top of the label text (the inspector still edits the bound)
+        var tx0 = ub.inside ? Infinity : ub.labelX - 4, tx1 = ub.after ? ub.afterX + ub.afterW + 4 : ub.labelX + ub.labelW + 4;
+        if (ub.after) tx0 = Math.min(tx0, ub.afterX - 4);
+        if (ub.text && u[1] > tx0 && u[1] < tx1) return;
+        // nor on a bar edge (a tail shorter than the handle): the edge stays resizable
+        if (!ub.moment && Math.abs(u[1] - (u[0] === 'umin' ? ub.x0 : ub.x1)) < 6) return;
+        // a bracket at the bound: "[" at the earliest start, "]" at the latest end
+        var bx = n(u[1]), arm = u[0] === 'umin' ? 4 : -4, y0 = n(ub.cy - uh / 2), y1 = n(ub.cy + uh / 2);
+        var br = 'M' + n(u[1] + arm) + ' ' + y0 + 'H' + bx + 'V' + y1 + 'H' + n(u[1] + arm);
+        out.push('<g data-id="' + ub.ev.id + '" data-kind="event" data-part="' + u[0] + '" class="hit-ew">' +
+          '<rect x="' + n(u[1] - 6) + '" y="' + n(ub.cy - uh / 2 - 3) + '" width="12" height="' + (uh + 6) + '" fill="transparent"/>' +
+          '<path d="' + br + '" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>' +
+          '<path d="' + br + '" fill="none" stroke="' + ACCENT + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>' +
+          '<title>' + (u[0] === 'umin' ? (ub.moment ? 'Earliest' : 'Earliest start') : (ub.moment ? 'Latest' : 'Latest end')) + ': drag to change</title></g>');
+      });
+    }
+    var fk = Object.keys(fades);
+    if (fk.length) {
+      out.unshift('<defs>' + fk.map(function (k) {
+        var c = fades[k], left = k.slice(-1) === 'L';
+        return '<linearGradient id="tlFade' + (ctx.live ? '' : 'X') + k + '" x1="0" x2="1" y1="0" y2="0">' +
+          '<stop offset="0" stop-color="' + c + '" stop-opacity="' + (left ? 0 : 0.55) + '"/>' +
+          '<stop offset="1" stop-color="' + c + '" stop-opacity="' + (left ? 0.55 : 0) + '"/></linearGradient>';
+      }).join('') + '</defs>');
     }
     if (ctx.ghost) {
       var gh = ctx.ghost;
@@ -383,12 +480,30 @@
   // ---- row headers as SVG (export) ------------------------------------------------------------
   function headers(ctx, width) {
     var out = [], H = Math.max(ctx.height || 0, ctx.lay.height);
-    var font = '600 ' + C.HEADER_SIZE + 'px ' + C.FONT_FAMILY;
+    var font = '600 ' + C.HEADER_SIZE + 'px ' + C.FONT_FAMILY, IND = L.GROUP_INDENT;
     out.push('<rect x="0" y="0" width="' + width + '" height="' + H + '" fill="#ffffff"/>');
-    ctx.lay.rows.forEach(function (r) {
-      if (r.index % 2 === 1) out.push('<rect x="0" y="' + r.y + '" width="' + width + '" height="' + r.h + '" fill="' + STRIPE + '"/>');
-      out.push('<rect x="10" y="' + (r.y + C.ROW_PAD + 4) + '" width="4" height="' + (r.h - 2 * C.ROW_PAD - 8) + '" rx="2" fill="' + r.row.color + '"/>');
-      out.push('<text x="22" y="' + n(r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2 + C.HEADER_SIZE * 0.36) + '" font-size="' + C.HEADER_SIZE + '" font-weight="600" fill="' + INK + '">' + esc(L.fit(r.row.name, width - 32, font)) + '</text>');
+    var parity = 0;
+    (ctx.lay.slots || ctx.lay.rows).forEach(function (r) {
+      var odd = r.kind !== 'band' && (parity++ % 2 === 1);
+      if (r.kind === 'band' || r.kind === 'summary') {
+        var g = r.group, mid = r.kind === 'band' ? r.y + r.h / 2 : r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2;
+        out.push('<rect x="0" y="' + r.y + '" width="' + width + '" height="' + r.h + '" fill="' + col.mix(g.color, '#ffffff', r.kind === 'band' ? 0.9 : 0.95) + '"/>');
+        // chevron (open: down, collapsed: right), colour chip, name, row count when collapsed
+        var cx = 15, cy = mid;
+        out.push('<path d="' + (r.kind === 'band' ? 'M' + (cx - 4) + ' ' + n(cy - 2) + 'l4 4 4-4' : 'M' + (cx - 2) + ' ' + n(cy - 4) + 'l4 4-4 4') + '" fill="none" stroke="' + MUTED + '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
+        out.push('<rect x="25" y="' + n(cy - 4) + '" width="8" height="8" rx="2" fill="' + g.color + '"/>');
+        var cnt = r.kind === 'summary' ? String(r.rows.length) : '';
+        var cw = cnt ? L.measure(cnt, C.HEADER_SIZE * 0.88 + 'px ' + C.FONT_FAMILY) + 8 : 0;
+        out.push('<text x="39" y="' + n(cy + C.HEADER_SIZE * 0.36) + '" font-size="' + C.HEADER_SIZE + '" font-weight="600" fill="' + INK + '">' + esc(L.fit(g.name, width - 48 - cw, font)) + '</text>');
+        if (cnt) out.push('<text x="' + (width - 10) + '" y="' + n(cy + C.HEADER_SIZE * 0.36) + '" font-size="' + n(C.HEADER_SIZE * 0.88) + '" text-anchor="end" fill="' + MUTED + '">' + cnt + '</text>');
+        out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + width + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '"/>');
+        return;
+      }
+      var ind = r.group ? IND : 0;
+      if (odd) out.push('<rect x="0" y="' + r.y + '" width="' + width + '" height="' + r.h + '" fill="' + STRIPE + '"/>');
+      if (r.group) out.push('<rect x="0" y="' + r.y + '" width="3" height="' + r.h + '" fill="' + col.mix(r.group.color, '#ffffff', 0.35) + '"/>');
+      out.push('<rect x="' + (10 + ind) + '" y="' + (r.y + C.ROW_PAD + 4) + '" width="4" height="' + (r.h - 2 * C.ROW_PAD - 8) + '" rx="2" fill="' + r.row.color + '"/>');
+      out.push('<text x="' + (22 + ind) + '" y="' + n(r.y + (r.pad || 0) + C.ROW_PAD + C.LANE_H / 2 + C.HEADER_SIZE * 0.36) + '" font-size="' + C.HEADER_SIZE + '" font-weight="600" fill="' + INK + '">' + esc(L.fit(r.row.name, width - 32 - ind, font)) + '</text>');
       out.push('<line x1="0" y1="' + (r.y + r.h - 0.5) + '" x2="' + width + '" y2="' + (r.y + r.h - 0.5) + '" stroke="' + HAIR + '"/>');
     });
     out.push('<line x1="' + (width - 0.5) + '" y1="0" x2="' + (width - 0.5) + '" y2="' + H + '" stroke="#c9d1d9"/>');
@@ -400,5 +515,7 @@
   TL.render.body = body;
   TL.render.headers = headers;
   TL.render.timeTip = timeTip;
+  TL.render.uncertaintyText = uncertaintyText;
+  TL.render.DIM = DIM;
   TL.render.routeLink = routeLink;
 })();

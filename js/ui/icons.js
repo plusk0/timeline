@@ -43,6 +43,17 @@
     densityNormal: '<path d="M5 6.5h14M5 12h14M5 17.5h14"/>',
     densityRoomy: '<path d="M5 4.5h14M5 12h14M5 19.5h14"/>',
     reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 3.5v4.2h4.2"/>',
+    search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/>',
+    filter: '<path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8z"/>',
+    tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.5 1.5 0 0 1 0 2.1l-6.1 6.1a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8" cy="8" r="1.4"/>',
+    timeline: '<path d="M3 5.5h18M3 18.5h18"/><rect x="4.5" y="9" width="8" height="2.5" rx="1"/><rect x="9.5" y="13" width="10" height="2.5" rx="1"/>',
+    table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.75h18M9 9.5V20"/>',
+    group: '<path d="M4 4.5v15"/><path d="M4 4.5h3M4 19.5h3"/><path d="M10 7h10M10 12h10M10 17h10"/>',
+    ungroup: '<path d="M4 4.5v4M4 15.5v4"/><path d="M4 4.5h3M4 19.5h3"/><path d="M10 7h10M10 12h10M10 17h10"/>',
+    locate: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
+    csv: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 12h7M8.5 15.5h7M12 12v7"/>',
+    menu: '<path d="M4 6.5h16M4 12h16M4 17.5h16"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     restore: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/>'
   };
 

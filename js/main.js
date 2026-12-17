@@ -14,7 +14,7 @@
   var els = {
     scroller: $('scroller'), body: $('body'), axis: $('axis'), axisWrap: $('axisWrap'),
     headers: $('rowHeaders'), inspector: $('inspector'), title: $('titleInput'), dirty: $('dirtyDot'),
-    corner: $('corner'), timeline: $('timeline')
+    corner: $('corner'), timeline: $('timeline'), table: $('tableView')
   };
 
   var app = TL.app = {
@@ -32,7 +32,10 @@
     inspectorOpen: localStorage.getItem('timeline.inspector') !== 'closed',
     activeViewId: null, // saved view last jumped to / saved (see views.js)
     presenting: false,  // presentation mode (see present.js): read-only, no chrome
-    uiScale: 1          // CSS zoom of the timeline while presenting; pointer px / uiScale = layout px
+    uiScale: 1,         // CSS zoom of the timeline while presenting; pointer px / uiScale = layout px
+    mode: localStorage.getItem('timeline.mode') === 'table' ? 'table' : 'timeline',   // timeline | table
+    filter: { q: '', tags: [], hide: false },   // search / tag filter (see filter.js); not saved
+    rowAnchor: null     // last plainly clicked row header (Shift+click selects the range from it)
   };
 
   // ---- view ------------------------------------------------------------------------------------
@@ -104,7 +107,8 @@
     else {
       var kind = ids.length ? app.kindOf(ids[0]) : null;
       var cur = app.sel.size ? app.kindOf(app.sel.values().next().value) : null;
-      if (kind !== 'event' || (cur && cur !== 'event')) app.sel = new Set();
+      // events mix with events, rows with rows (to group them); anything else replaces
+      if ((kind !== 'event' && kind !== 'row') || (cur && cur !== kind)) app.sel = new Set();
       ids.forEach(function (id) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); });
     }
     app.invalidate(true);
@@ -133,6 +137,9 @@
 
   function bodyWidth() {
     syncHeader();
+    // table view: the timeline is hidden (no size); the table takes its place, so its width minus
+    // the row header column is what the timeline will get (keeps views, saving and new items right)
+    if (els.timeline.hidden) return els.table.clientWidth ? Math.max(100, els.table.clientWidth - headerW) : app.view.width;
     return Math.max(100, els.scroller.clientWidth - els.headers.offsetWidth);
   }
   /** Row header column: fits the longest row name at the current text size (TL.layout.headerWidth),
@@ -150,7 +157,15 @@
     var doc = app.store.doc, view = app.view;
     view.width = bodyWidth();
     clampView();
-    var lay = app.lay = L.compute(doc, view, app.dragLayout ? { drag: app.dragLayout } : null);
+    if (app.mode === 'table') {
+      // the hidden timeline is not drawn (it is rebuilt when it is shown again)
+      TL.table.update();
+      TL.toolbar.update();
+      TL.inspector.update(inspectorDirty);
+      inspectorDirty = false;
+      return;
+    }
+    var lay = app.lay = L.compute(doc, view, { drag: app.dragLayout, filter: TL.filter.current() });
     // the axis height sets the scroller's height: update it before measuring the scroller
     if (lay.topH !== topH) { topH = lay.topH; els.timeline.style.setProperty('--top-h', topH + 'px'); }
     // row header (HTML) sizes follow the display settings (compute applied them to C)
@@ -185,6 +200,7 @@
     els.body.classList.toggle('tool-link', app.tool === 'link');
     renderHeaders(lay);
     TL.minimap.update();
+    if (app.mode === 'table') TL.table.update();
     TL.toolbar.update();
     TL.inspector.update(inspectorDirty);
     inspectorDirty = false;
@@ -210,27 +226,95 @@
     if (app.renaming) {
       // keep the inline editor alive; only resize rows
       Array.prototype.forEach.call(els.headers.children, function (div) {
-        var r = lay.rowById[div.getAttribute('data-row')];
+        var r = lay.rowById[div.getAttribute('data-row')] || groupSlot(lay, div.getAttribute('data-group'));
         if (r) div.style.height = r.h + 'px';
       });
       return;
     }
-    var esc = TL.render.esc, I = TL.icons.get, n = lay.rows.length;
-    els.headers.innerHTML = lay.rows.map(function (r, i) {
-      var row = r.row, sel = app.sel.has(row.id) && !app.presenting;
-      return '<div class="rh' + (i % 2 ? ' alt' : '') + (sel ? ' sel' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px">' +
+    var esc = TL.render.esc, I = TL.icons.get, pres = app.presenting;
+    var blocks = M.blocks(app.store.doc), nb = blocks.length, parity = 0;
+    var blockOf = {};
+    blocks.forEach(function (b, i) { if (b.group) blockOf[b.group.id] = i; else blockOf[b.rows[0].id] = i; });
+    els.headers.innerHTML = lay.slots.map(function (r) {
+      var odd = r.kind !== 'band' && (parity++ % 2 === 1);
+      if (r.kind === 'band' || r.kind === 'summary') {
+        var g = r.group, gsel = app.sel.has(g.id) && !pres, open = r.kind === 'band';
+        var cnt = r.rows.length;
+        return '<div class="gh' + (open ? '' : ' collapsed') + (gsel ? ' sel' : '') + '" data-group="' + g.id + '" style="height:' + r.h + 'px;--g:' + g.color + '">' +
+          '<div class="gh-line"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + '>' +
+          '<button class="gh-chev" data-act="toggle" data-tip="' + (open ? 'Collapse group' : 'Expand group') + '" data-key="Alt+click: all groups" aria-expanded="' + open + '" aria-label="' + (open ? 'Collapse group' : 'Expand group') + '">' + I(open ? 'down' : 'next', 14) + '</button>' +
+          '<span class="gh-chip"></span>' +
+          '<div class="gh-name" title="' + esc(g.name) + '&#10;Drag to move the group, double-click to rename">' + esc(g.name) + '</div>' +
+          (open ? '' : '<span class="gh-count" data-tip="' + cnt + (cnt === 1 ? ' row' : ' rows') + ' in this group">' + cnt + '</span>') +
+          '</div></div>';
+      }
+      var row = r.row, sel = app.sel.has(row.id) && !pres;
+      var bi = blockOf[row.groupId || row.id], first, last;
+      if (r.group) {
+        var mem = blocks[bi].rows, k = mem.indexOf(row);
+        first = k === 0; last = k === mem.length - 1;
+      } else { first = bi === 0; last = bi === nb - 1; }
+      return '<div class="rh' + (odd ? ' alt' : '') + (sel ? ' sel' : '') + (r.group ? ' in-group' : '') + '" data-row="' + row.id + '" style="height:' + r.h + 'px' + (r.group ? ';--g:' + r.group.color : '') + '">' +
         '<label class="rh-chip" style="background:' + row.color + '" data-tip="Row colour">' +
         '<input type="color" value="' + row.color + '" tabindex="-1" style="opacity:0;width:0;height:0;border:0;padding:0;position:absolute"></label>' +
-        '<div class="rh-name"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder, double-click to rename">' + esc(row.name) + '</div>' +
+        '<div class="rh-name"' + (r.pad ? ' style="margin-top:' + r.pad + 'px"' : '') + ' title="' + esc(row.name) + '&#10;Drag to reorder (also into or out of a group), double-click to rename, Ctrl+click to select several">' + esc(row.name) + '</div>' +
         '<div class="rh-tools">' +
-        '<button data-act="up" data-tip="Move row up"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move row up">' + I('up', 15) + '</button>' +
-        '<button data-act="down" data-tip="Move row down"' + (i === n - 1 ? ' disabled' : '') + ' aria-label="Move row down">' + I('down', 15) + '</button>' +
+        '<button data-act="up" data-tip="Move row up"' + (first ? ' disabled' : '') + ' aria-label="Move row up">' + I('up', 15) + '</button>' +
+        '<button data-act="down" data-tip="Move row down"' + (last ? ' disabled' : '') + ' aria-label="Move row down">' + I('down', 15) + '</button>' +
         '<button data-act="del" class="danger" data-tip="Delete row and its events" aria-label="Delete row">' + I('trash', 15) + '</button>' +
         '</div></div>';
     }).join('');
     // the body svg must be at least as tall as the scroller; headers follow lay.height
     els.headers.style.minHeight = lay.height + 'px';
   }
+  function groupSlot(lay, id) {
+    if (!id) return null;
+    for (var i = 0; i < lay.groups.length; i++) if (lay.groups[i].group.id === id) return lay.groups[i];
+    return null;
+  }
+
+  // ---- table view / reveal ----------------------------------------------------------------------
+  /** Switch between the timeline and the table (UI state, remembered on this computer). */
+  app.setMode = function (mode) {
+    if (mode !== 'table') mode = 'timeline';
+    if (app.presenting && mode === 'table') return;
+    var was = app.mode;
+    app.mode = mode;
+    localStorage.setItem('timeline.mode', mode);
+    els.timeline.hidden = mode === 'table';
+    els.table.hidden = mode !== 'table';
+    if (mode === 'table') { cancelTool(); TL.views.close(); }
+    if (was !== mode && mode === 'timeline') { app.measure(); }
+    app.invalidate(true);
+    app.renderNow();
+  };
+  /**
+   * Select an event and bring it into sight: in the table its line scrolls into view; on the
+   * timeline (or with opts.timeline, which switches there) the view centres on it, keeping the zoom
+   * unless the event (with its uncertainty) is wider than most of the screen.
+   */
+  app.reveal = function (id, opts) {
+    var f = M.find(app.store.doc, id);
+    if (!f || f.kind !== 'event') return;
+    app.select([id]);
+    if (opts && opts.timeline && app.mode !== 'timeline') app.setMode('timeline');
+    if (app.mode === 'table') { app.renderNow(); TL.table.scrollTo(id); return; }
+    var ev = f.item, a = ev.startMin != null ? ev.startMin : ev.start;
+    var b = ev.endMax != null ? ev.endMax : (ev.end != null ? ev.end : ev.start);
+    var span = app.view.width * app.view.msPerPx;
+    TL.views.stop(); TL.present.unlock();
+    if (b - a > span * 0.8) app.showRange(a, b);
+    else app.setView((a + b) / 2 - span / 2, app.view.msPerPx);
+    app.renderNow();
+    var box = app.lay.boxes[id];
+    if (box) {
+      var sc = els.scroller;
+      if (box.y < sc.scrollTop + 10 || box.y + box.h > sc.scrollTop + sc.clientHeight - 10) {
+        sc.scrollTop = Math.max(0, box.cy - sc.clientHeight / 2);
+        app.renderNow();
+      }
+    }
+  };
 
   // ---- document lifecycle -----------------------------------------------------------------------
   var autosaveTimer = 0, autosaveHold = false;
@@ -248,7 +332,10 @@
 
   function updateTitle() {
     var doc = app.store.doc;
-    if (document.activeElement !== els.title) els.title.value = doc.title || '';
+    if (document.activeElement !== els.title && els.title.value !== (doc.title || '')) {
+      els.title.value = doc.title || '';
+      TL.toolbar.fit();   // a longer title may need the room of the zoom readout
+    }
     var name = TL.fileio.currentName();
     els.title.title = name ? 'Title  (file: ' + name + ')' : 'Title';
     document.title = (app.store.dirty ? '• ' : '') + (doc.title || 'Timeline');
@@ -259,7 +346,8 @@
     TL.present.stop(true);  // a running presentation or jump belongs to the old document
     TL.views.reset();
     app.store.replace(doc);
-    app.sel = new Set(); app.linkFrom = null; app.tool = null;
+    app.sel = new Set(); app.linkFrom = null; app.tool = null; app.rowAnchor = null;
+    TL.filter.reset();
     TL.minimap.docChanged();
     TL.views.docChanged();
     app.view.width = bodyWidth();
@@ -397,10 +485,13 @@
     var ids = Array.from(app.sel);
     if (!ids.length) return;
     var rows = app.selected().filter(function (f) { return f.kind === 'row'; }).length;
-    app.store.change('Delete', function (d) { M.remove(d, ids); });
+    var groups = app.selected().filter(function (f) { return f.kind === 'group'; }).length;
+    // a selected group is dissolved (its rows stay); deleting it with its rows is in the inspector
+    app.store.change(groups && ids.length === groups ? 'Ungroup' : 'Delete', function (d) { M.remove(d, ids); });
     app.sel = new Set();
     app.invalidate(true);
-    if (rows) ui.toast(rows === 1 ? 'Row deleted' : rows + ' rows deleted', { actions: [{ label: 'Undo', onClick: cmd.undo }], timeout: 5000 });
+    if (groups && !rows) ui.toast('Group dissolved, its rows stay', { actions: [{ label: 'Undo', onClick: cmd.undo }], timeout: 5000 });
+    else if (rows) ui.toast(rows === 1 ? 'Row deleted' : rows + ' rows deleted', { actions: [{ label: 'Undo', onClick: cmd.undo }], timeout: 5000 });
   };
   cmd.duplicateSel = function () {
     var ids = app.selected().filter(function (f) { return f.kind === 'event' || f.kind === 'phase' || f.kind === 'span'; })
@@ -423,7 +514,13 @@
   cmd.toggleViews = function (e, anchor) { TL.views.toggle(anchor); };
   cmd.jumpView = function (i) { return TL.views.jumpTo(i); };
   /** Presentation from the first saved view; fromCurrent: from the active view / what is shown. */
-  cmd.present = function (fromCurrent) { cancelTool(); TL.present.start(!!fromCurrent); };
+  cmd.present = function (fromCurrent) {
+    cancelTool();
+    if (app.mode === 'table') app.setMode('timeline');
+    TL.present.start(!!fromCurrent);
+  };
+  cmd.toggleTable = function () { app.setMode(app.mode === 'table' ? 'timeline' : 'table'); };
+  cmd.find = function () { TL.filter.focus(); };
   cmd.toggleMinimap = function () { TL.minimap.toggle(); };
   cmd.setSnap = function (v) {
     app.snapSetting = v;
@@ -455,21 +552,62 @@
   function exportView() {
     return { start: app.view.start, msPerPx: app.view.msPerPx, width: app.view.width };
   }
-  cmd.exportSVG = function () { try { TL.exporter.exportSVG(app.store.doc, exportView()); } catch (e) { report(e); } };
-  cmd.exportPNG = function () { TL.exporter.exportPNG(app.store.doc, exportView(), 2).catch(report); };
-  cmd.print = function () { TL.exporter.print(app.store.doc, exportView()); };
+  // the image exports show what the timeline shows: hidden events stay hidden, dimmed stay dimmed
+  function exportOpts() { return { filter: TL.filter.current() }; }
+  cmd.exportSVG = function () { try { TL.exporter.exportSVG(app.store.doc, exportView(), exportOpts()); } catch (e) { report(e); } };
+  cmd.exportPNG = function () { TL.exporter.exportPNG(app.store.doc, exportView(), 2, exportOpts()).catch(report); };
+  cmd.print = function () { TL.exporter.print(app.store.doc, exportView(), exportOpts()); };
+  /** CSV for Excel (semicolons, BOM). With an active filter only the matching events. */
+  cmd.exportCSV = function () {
+    try {
+      var doc = app.store.doc, f = TL.filter.current();
+      var evs = f ? doc.events.filter(f.match) : null;
+      var text = TL.exporter.toCSV(doc, { events: evs || undefined });
+      TL.fileio.download(new Blob([text], { type: 'text/csv;charset=utf-8' }), TL.exporter.baseName(doc) + '.csv');
+      if (evs) ui.toast('Exported ' + evs.length + ' of ' + doc.events.length + ' events (filtered)');
+    } catch (e) { report(e); }
+  };
+
+  // ---- row groups -------------------------------------------------------------------------------
+  /** Collapse / expand a group (a document change: undoable, saved). all: every group follows. */
+  app.toggleGroup = function (groupId, all) {
+    var f = M.find(app.store.doc, groupId);
+    if (!f || f.kind !== 'group' || app.presenting) return;
+    var to = !f.item.collapsed;
+    var ids = all ? app.store.doc.groups.map(function (g) { return g.id; }) : [groupId];
+    app.store.change(to ? (all ? 'Collapse all groups' : 'Collapse group') : (all ? 'Expand all groups' : 'Expand group'), function (d) {
+      ids.forEach(function (id) { M.update(d, id, { collapsed: to }); });
+    });
+  };
+  /** Put rows into a new group, select it and start naming it. */
+  cmd.groupRows = function (rowIds) {
+    rowIds = (rowIds || []).filter(function (id) { return app.kindOf(id) === 'row'; });
+    if (!rowIds.length) return null;
+    var g;
+    app.store.change('Group rows', function (d) {
+      // a palette colour no other group uses yet (cycling when all are taken)
+      var used = {}; d.groups.forEach(function (x) { used[x.color] = true; });
+      var free = M.PALETTE.filter(function (c) { return !used[c]; });
+      var color = free.length ? free[0] : M.PALETTE[d.groups.length % M.PALETTE.length];
+      g = M.addGroup(d, { name: 'Group ' + (d.groups.length + 1), color: color }, rowIds);
+    });
+    app.select([g.id]);
+    app.focusLabel();
+    return g;
+  };
 
   // ---- inline row rename ------------------------------------------------------------------------
   app.startRename = function (rowId) {
-    var div = els.headers.querySelector('[data-row="' + rowId + '"]');
     var row = M.find(app.store.doc, rowId);
+    var isGroup = row && row.kind === 'group';
+    var div = els.headers.querySelector(isGroup ? '[data-group="' + rowId + '"]' : '[data-row="' + rowId + '"]');
     if (!div || !row) return;
     app.renaming = rowId;
-    var name = div.querySelector('.rh-name');
+    var name = div.querySelector(isGroup ? '.gh-name' : '.rh-name');
     var inp = document.createElement('input');
     inp.className = 'rh-input';
     inp.value = row.item.name;
-    inp.setAttribute('aria-label', 'Row name');
+    inp.setAttribute('aria-label', isGroup ? 'Group name' : 'Row name');
     name.replaceWith(inp);
     inp.focus(); inp.select();
     var done = false;
@@ -477,7 +615,7 @@
       if (done) return; done = true;
       app.renaming = null;
       var v = inp.value.trim();
-      if (commit && v && v !== row.item.name) app.store.change('Rename row', function (d) { M.update(d, rowId, { name: v }); });
+      if (commit && v && v !== row.item.name) app.store.change(isGroup ? 'Rename group' : 'Rename row', function (d) { M.update(d, rowId, { name: v }); });
       else app.invalidate(true);
     }
     inp.addEventListener('keydown', function (e) {
@@ -528,6 +666,10 @@
 
   // ---- start ------------------------------------------------------------------------------------
   els.inspector.hidden = !app.inspectorOpen;
+  TL.filter.init(app);
+  TL.table.init(app);
+  els.timeline.hidden = app.mode === 'table';
+  els.table.hidden = app.mode !== 'table';
   TL.toolbar.build(document.getElementById('toolbar'), els.corner);
   TL.interact.init(app);
   TL.views.init(app);
@@ -537,6 +679,7 @@
   app.view.width = bodyWidth();
   defaultView();
   updateTitle();
+  TL.toolbar.fit();
   app.invalidate(true);
 
   var rec = TL.fileio.restoreAutosave();

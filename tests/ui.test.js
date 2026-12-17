@@ -1,6 +1,7 @@
 // Unit tests for the DOM-free parts of the UI: marker band layout, drag-frozen lane layout,
 // link routing, saved-view jump animation path, minimap mapping, presentation text scale, display
-// settings (size derivation, times on labels). Text width is stubbed (6.5 px per character) instead of measured on a canvas.
+// settings (size derivation, times on labels), search/tag filter, row groups (summary rows, drops),
+// uncertainty geometry and table sorting. Text width is stubbed (6.5 px per character) instead of measured on a canvas.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -496,4 +497,235 @@ test("render: lines below outside labels are cut (phase lines, grid), inside lab
   model.update(doc, ev.id, { label: "in", end: 4 * H });
   svg = render.body(ctx(false));
   assert.doesNotMatch(svg, /clipPath|clip-path/, "only inside labels: nothing to cut");
+});
+
+// ---- search / tag filter, groups, uncertainty, table ----------------------------------------------
+for (const f of ["js/ui/filter.js", "js/ui/table.js", "js/ui/interact.js", "js/ui/inspector.js"]) {
+  vm.runInThisContext(fs.readFileSync(path.join(root, f), "utf8"), { filename: f });
+}
+const { filter, table, interact, inspector } = globalThis.TL;
+
+/** A document with a group (2 rows) and an ungrouped row, tags and uncertainty. */
+function groupedDoc() {
+  const doc = model.createDocument();
+  const [a] = doc.rows;
+  a.name = "Kremlin";
+  const b = model.addRow(doc, { name: "Presidium" });
+  const c = model.addRow(doc, { name: "United Nations" });
+  const g = model.addGroup(doc, { name: "Moscow" }, [a.id, b.id]);
+  const e1 = model.addEvent(doc, { rowId: a.id, start: 0, end: 2 * H, label: "First letter", tags: ["Diplomacy"], notes: "Long and emotional" });
+  const e2 = model.addEvent(doc, { rowId: b.id, start: H, end: null, label: "Session", tags: ["Military", "Diplomacy"] });
+  const e3 = model.addEvent(doc, { rowId: c.id, start: 3 * H, end: 4 * H, label: "Appeal für Frieden", tags: [] });
+  return { doc, rows: [a, b, c], g, ev: [e1, e2, e3] };
+}
+
+test("filter: words must all occur (label, notes, tags, row, group), accents and case ignored", () => {
+  const { doc, ev } = groupedDoc();
+  assert.equal(filter.matcher(doc, { q: "  ", tags: [] }), null, "inactive filter: no matcher");
+  assert.equal(filter.active({ q: "", tags: [] }), false);
+  const m = (q, tags) => ev.map(filter.matcher(doc, { q, tags: tags || [] }));
+  assert.deepEqual(m("letter"), [true, false, false], "label");
+  assert.deepEqual(m("EMOTIONAL"), [true, false, false], "notes, case");
+  assert.deepEqual(m("military"), [false, true, false], "tag text");
+  assert.deepEqual(m("presidium"), [false, true, false], "row name");
+  assert.deepEqual(m("moscow"), [true, true, false], "group name");
+  assert.deepEqual(m("fur"), [false, false, true], "accents folded (für)");
+  assert.deepEqual(m("moscow letter"), [true, false, false], "all words (AND)");
+  assert.deepEqual(m("", ["diplomacy"]), [true, true, false], "tags: any of, case-insensitive");
+  assert.deepEqual(m("", ["Military", "Nope"]), [false, true, false]);
+  assert.deepEqual(m("session", ["Diplomacy"]), [false, true, false], "text and tags combine (AND)");
+  assert.deepEqual(filter.tagCounts(doc), [{ tag: "Diplomacy", n: 2 }, { tag: "Military", n: 1 }]);
+});
+
+test("filter in the layout: hide leaves events out (lanes close up), dim marks them", () => {
+  const { doc, ev } = groupedDoc();
+  const match = filter.matcher(doc, { q: "letter", tags: [] });
+  const hidden = layout.compute(doc, view, { filter: { match, hide: true } });
+  assert.deepEqual(Object.keys(hidden.boxes), [ev[0].id]);
+  const dim = layout.compute(doc, view, { filter: { match, hide: false } });
+  assert.deepEqual(ev.map(e => dim.boxes[e.id].dim), [false, true, true]);
+  const svg = render.body({ doc, lay: dim, view, height: dim.height, sel: new Set(), live: false });
+  assert.equal((svg.match(new RegExp('data-kind="event" opacity="' + render.DIM + '"', "g")) || []).length, 2, "dimmed events are drawn faintly");
+});
+
+test("groups: expanded group = header band + member rows; collapsed = one summary row", () => {
+  const { doc, rows, g, ev } = groupedDoc();
+  let lay = layout.compute(doc, view);
+  assert.deepEqual(lay.slots.map(s => s.kind), ["band", "row", "row", "row"]);
+  assert.equal(lay.slots[0].h, layout.C.GROUP_H);
+  assert.equal(lay.rows[0].group, g, "member rows know their group");
+  assert.equal(lay.rows[2].group, null);
+  assert.equal(lay.rows[0].y, layout.C.GROUP_H);
+  model.update(doc, g.id, { collapsed: true });
+  lay = layout.compute(doc, view);
+  assert.deepEqual(lay.slots.map(s => s.kind), ["summary", "row"]);
+  assert.deepEqual(lay.rows.map(r => r.row.id), [rows[2].id], "rows of a collapsed group get no row slot");
+  assert.equal(lay.summaryByRow[rows[0].id], lay.slots[0]);
+  const sm = lay.slots[0];
+  for (const e of [ev[0], ev[1]]) {
+    const b = lay.boxes[e.id];
+    assert.ok(b.mini && b.slot === 0 && b.text === "", "member events are small, unlabelled marks in the summary");
+    assert.ok(b.y >= sm.y && b.y + b.h <= sm.y + sm.h);
+  }
+  assert.ok(sm.h >= layout.C.LANE_H + 2 * layout.C.ROW_PAD, "at least as tall as a one-lane row");
+  assert.equal(layout.slotAt(lay, sm.y + 1), sm);
+  assert.equal(layout.rowAt(lay, sm.y + sm.h + 1).row.id, rows[2].id);
+});
+
+test("groups: the summary row stacks into at most three lanes, overflow shares lanes", () => {
+  const doc = model.createDocument();
+  const r = doc.rows[0];
+  const g = model.addGroup(doc, { name: "G", collapsed: true }, [r.id]);
+  for (let i = 0; i < 6; i++) model.addEvent(doc, { rowId: r.id, start: i * 60000, end: 5 * H, label: "e" + i });
+  const lay = layout.compute(doc, view);
+  const sm = lay.slots[0], lanes = Object.values(lay.boxes).map(b => b.lane);
+  assert.equal(sm.kind, "summary");
+  assert.equal(sm.lanes, 3);
+  assert.ok(lanes.every(l => l >= 0 && l < 3));
+  assert.equal(sm.h, Math.max(layout.C.LANE_H + 2 * layout.C.ROW_PAD, 2 * layout.C.ROW_PAD + 3 * layout.C.MINI_LANE));
+  assert.ok(g.collapsed);
+});
+
+test("groups: presentation stretch keeps header bands at their height", () => {
+  const { doc } = groupedDoc();
+  const nat = layout.compute(doc, view);
+  const lay = layout.stretch(layout.compute(doc, view), 1000, 2);
+  assert.equal(lay.slots[0].h, nat.slots[0].h, "band keeps its height");
+  assert.deepEqual(lay.rows.map(r => r.h), nat.rows.map(r => 2 * r.h), "rows grow as before");
+  assert.equal(lay.rows[0].y, lay.slots[0].h);
+  assert.equal(layout.stretchable(lay).length, 3);
+});
+
+test("uncertainty: tails reach from the earliest start and to the latest end; they count for lanes, labels stay at the bar", () => {
+  const doc = model.createDocument();
+  const r = doc.rows[0].id;
+  const a = model.addEvent(doc, { rowId: r, start: 4 * H, end: 6 * H, label: "a", startMin: 2 * H, endMax: 9 * H });
+  const m = model.addEvent(doc, { rowId: r, start: 12 * H, end: null, label: "m", startMin: 11 * H, endMax: 14 * H });
+  let lay = layout.compute(doc, view);
+  const ba = lay.boxes[a.id], bm = lay.boxes[m.id];
+  assert.equal(ba.ux0, 80); assert.equal(ba.x0, 160); assert.equal(ba.x1, 240); assert.equal(ba.ux1, 360);
+  assert.equal(ba.occ0, 80, "the tail counts from the earliest start");
+  assert.equal(ba.occ1, 360, "and to the latest end (beyond the outside label)");
+  assert.equal(ba.labelX, ba.inside ? ba.x0 + layout.C.LABEL_PAD + 2 : ba.x1 + layout.C.LABEL_GAP, "label positioned from the solid bar");
+  assert.equal(bm.ux0, 440); assert.equal(bm.ux1, 560);
+  assert.equal(ba.lane, 0); assert.equal(bm.lane, 0);
+  // an event that only overlaps a's latest-end tail goes to the next lane
+  const c = model.addEvent(doc, { rowId: r, start: 7 * H, end: 7.5 * H, label: "" });
+  lay = layout.compute(doc, view);
+  assert.equal(lay.boxes[c.id].lane, 1);
+  // ... and an event whose earliest start reaches back into another goes below it too
+  model.update(doc, c.id, { start: 10 * H, end: 10.5 * H, startMin: 5 * H });
+  lay = layout.compute(doc, view);
+  assert.equal(lay.boxes[c.id].lane, 1);
+  model.update(doc, c.id, { startMin: null });
+  lay = layout.compute(doc, view);
+  assert.equal(lay.boxes[c.id].lane, 0, "without the tail it fits in lane 0");
+  // drawn as fading gradients (export ids differ from the live ones)
+  const svg = render.body({ doc, lay, view, height: lay.height, sel: new Set(), live: false });
+  assert.match(svg, /<linearGradient id="tlFadeX[0-9a-f]{6}L"/);
+  assert.match(svg, /<linearGradient id="tlFadeX[0-9a-f]{6}R"/);
+  assert.match(render.timeTip(a), /Starts between .+ and .+\nEnds between .+ and .+/);
+  assert.match(render.timeTip(m), /Between .+ and .+/);
+});
+
+test("uncertainty: label times get ≈ when the shown time is uncertain", () => {
+  const ev = { start: 0, end: H, startMin: null, endMax: 2 * H };
+  assert.equal(layout.isApprox(ev, "start"), false, "start mode: only an uncertain start counts");
+  assert.equal(layout.isApprox(ev, "range"), true);
+  assert.equal(layout.isApprox({ start: 0, end: null, startMin: null, endMax: H }, "start"), true, "milestone: either bound");
+  assert.equal(layout.isApprox(ev, "off"), false);
+  const doc = model.createDocument();
+  const e = model.addEvent(doc, { rowId: doc.rows[0].id, start: Date.UTC(1962, 9, 16), end: null, label: "x", startMin: Date.UTC(1962, 9, 14) });
+  model.setSettings(doc, { labelTimes: "start" });
+  const lay = layout.compute(doc, { start: Date.UTC(1962, 9, 1), msPerPx: 30 * time.DAY / 1000, width: 1000 });
+  assert.equal(lay.boxes[e.id].text, "≈16 Oct x");
+  assert.equal(lay.boxes[e.id].timeLen, 7, "the mark is muted with the time");
+  model.setSettings(doc, model.defaultSettings());
+  layout.compute(doc, view);
+});
+
+test("render: links inside one collapsed group are not drawn; links leaving it attach to the summary row", () => {
+  const { doc, g, ev } = groupedDoc();
+  model.addLink(doc, ev[0].id, ev[1].id);
+  const out = model.addLink(doc, ev[1].id, ev[2].id);
+  model.update(doc, g.id, { collapsed: true });
+  const lay = layout.compute(doc, view);
+  const svg = render.body({ doc, lay, view, height: lay.height, sel: new Set(), live: false });
+  assert.equal((svg.match(/data-kind="link"/g) || []).length, 1);
+  assert.ok(svg.includes('data-id="' + out.id + '" data-kind="link"'));
+  const hd = render.headers({ doc, lay, view, height: lay.height }, 200);
+  assert.ok(hd.includes(">Moscow<") && hd.includes(">2<"), "export header shows the group and its row count");
+});
+
+test("row drag: drop targets join, leave and keep groups contiguous", () => {
+  const { doc, rows, g } = groupedDoc();
+  const lay = layout.compute(doc, view);
+  const [band, r0, r1, r2] = lay.slots;
+  // lower half of the band: first in the group
+  let t = interact.rowDropTarget(lay, band.y + band.h - 1, r2.row.id);
+  assert.deepEqual([t.before, t.groupId], [rows[0].id, g.id]);
+  // upper half of the band: before the group, ungrouped
+  t = interact.rowDropTarget(lay, band.y + 1, r2.row.id);
+  assert.deepEqual([t.before, t.groupId], [rows[0].id, null]);
+  // lower half of the group's last row: end of the group
+  t = interact.rowDropTarget(lay, r1.y + r1.h - 1, r2.row.id);
+  assert.deepEqual([t.before, t.groupId], [rows[2].id, g.id]);
+  const d = JSON.parse(JSON.stringify(doc));
+  interact.applyRowDrop(d, rows[2].id, t);
+  assert.deepEqual(d.rows.map(r => r.name), ["Kremlin", "Presidium", "United Nations"]);
+  assert.deepEqual(d.rows.map(r => r.groupId), [g.id, g.id, g.id]);
+  // a member dropped below the ungrouped row leaves the group
+  t = interact.rowDropTarget(lay, r2.y + r2.h - 1, r0.row.id);
+  assert.deepEqual([t.before, t.groupId], [null, null]);
+  const d2 = JSON.parse(JSON.stringify(doc));
+  interact.applyRowDrop(d2, rows[0].id, t);
+  assert.deepEqual(d2.rows.map(r => r.name), ["Presidium", "United Nations", "Kremlin"]);
+  assert.deepEqual(model.blocks(d2).map(b => b.group ? b.group.name : b.rows[0].name), ["Moscow", "United Nations", "Kremlin"]);
+});
+
+test("table: display order, sorting by column (empty text last), uncertainty text", () => {
+  const { doc, ev } = groupedDoc();
+  const ids = (k, dir) => table.ordered(doc, doc.events, k, dir).map(e => e.id);
+  assert.deepEqual(ids(null, 1), [ev[0].id, ev[1].id, ev[2].id], "rows in order, then start");
+  assert.deepEqual(ids("start", -1), [ev[2].id, ev[1].id, ev[0].id]);
+  assert.deepEqual(ids("label", 1), [ev[2].id, ev[0].id, ev[1].id]);
+  assert.deepEqual(ids("notes", -1)[0], ev[0].id);
+  assert.deepEqual(ids("notes", 1)[0], ev[0].id, "empty notes sort last in both directions");
+  assert.deepEqual(ids("dur", 1)[0], ev[1].id, "milestones have the shortest duration");
+  assert.equal(table.uncText({ start: 2 * time.DAY, end: 3 * time.DAY, startMin: 0, endMax: 3 * time.DAY + 6 * H }), "−2 d / +6 h");
+  assert.equal(table.uncText({ start: 0, end: null, startMin: null, endMax: null }), "");
+});
+
+test("typed start/end edits keep the uncertainty bounds at their distance (as edge drags do)", () => {
+  const D = time.DAY;
+  const ev = { start: 10 * D, end: 12 * D, startMin: 9 * D, endMax: 13 * D };
+  // start typed before the earliest start: the bound moves along instead of being dropped
+  assert.deepEqual(inspector.editStart(ev, 5 * D), { start: 5 * D, startMin: 4 * D, endMax: 13 * D });
+  // start typed after the end: the event moves, both bounds with it
+  assert.deepEqual(inspector.editStart(ev, 20 * D), { start: 20 * D, end: 22 * D, startMin: 19 * D, endMax: 23 * D });
+  assert.deepEqual(inspector.editEnd(ev, 15 * D), { end: 15 * D, startMin: 9 * D, endMax: 16 * D });
+  // end cleared (milestone): the latest time keeps its distance from the moment
+  assert.deepEqual(inspector.editEnd(ev, null), { end: null, startMin: 9 * D, endMax: 11 * D });
+  // certain events and spans get no bounds
+  assert.deepEqual(inspector.editStart({ start: 0, end: D }, 2 * D), { start: 2 * D, end: 3 * D });
+  const doc = model.createDocument();
+  const e = model.addEvent(doc, { rowId: doc.rows[0].id, start: ev.start, end: ev.end, startMin: ev.startMin, endMax: ev.endMax });
+  model.update(doc, e.id, inspector.editStart(e, 5 * D));
+  assert.equal(e.startMin, 4 * D, "the model keeps the moved bound");
+});
+
+test("render: collapsed summary marks are solid; uncertainty handles are brackets, never on a bar edge", () => {
+  const { doc, g, ev } = groupedDoc();
+  model.update(doc, g.id, { collapsed: true });
+  let lay = layout.compute(doc, view);
+  let svg = render.body({ doc, lay, view, height: lay.height, sel: new Set(), live: true });
+  const mini = lay.boxes[ev[0].id];
+  assert.ok(mini.mini && mini.h === layout.C.MINI_BAR);
+  assert.doesNotMatch(svg.split('data-id="' + ev[0].id + '"')[1].split("</g>")[0], /opacity=/, "collapsed marks are not faded");
+  model.update(doc, g.id, { collapsed: false });
+  const e = model.addEvent(doc, { rowId: doc.rows[2].id, label: "", start: 10 * H, end: 14 * H, startMin: 6 * H, endMax: 14 * H + 60000 });
+  lay = layout.compute(doc, view);
+  svg = render.body({ doc, lay, view, height: lay.height, sel: new Set([e.id]), live: true, handleFor: e.id });
+  assert.match(svg, /data-part="umin"/, "a handle at the earliest start");
+  assert.doesNotMatch(svg, /data-part="umax"/, "no handle on top of the right edge (a 1 min tail)");
 });

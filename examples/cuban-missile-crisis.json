@@ -5,18 +5,29 @@
   "rows": [
     {
       "id": "r_mxrn3sos2lg",
-      "name": "United States",
-      "color": "#4477aa"
-    },
-    {
-      "id": "r_mxrn3sos3wf",
-      "name": "Soviet Union",
-      "color": "#ee6677"
+      "name": "White House & ExComm",
+      "color": "#4477aa",
+      "groupId": "g_mxrv86sw16c"
     },
     {
       "id": "r_mxrn3sos47i",
       "name": "Military & intelligence",
-      "color": "#228833"
+      "color": "#228833",
+      "groupId": "g_mxrv86sw16c"
+    },
+    {
+      "id": "r_mxrn3sos3wf",
+      "name": "Soviet Union",
+      "color": "#ee6677",
+      "groupId": null
+    }
+  ],
+  "groups": [
+    {
+      "id": "g_mxrv86sw16c",
+      "name": "United States",
+      "color": "#4477aa",
+      "collapsed": false
     }
   ],
   "events": [
@@ -26,6 +37,11 @@
       "label": "U-2 photographs missile sites",
       "start": "1962-10-14 07:30",
       "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Intelligence"
+      ],
       "color": null,
       "notes": "Reconnaissance flight over western Cuba."
     },
@@ -35,6 +51,11 @@
       "label": "ExComm deliberations",
       "start": "1962-10-16 11:50",
       "end": "1962-10-22 19:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Decision"
+      ],
       "color": null,
       "notes": "Kennedy briefed on 16 Oct; options from air strike to blockade."
     },
@@ -44,6 +65,12 @@
       "label": "Kennedy TV address",
       "start": "1962-10-22 19:00",
       "end": "1962-10-22 19:20",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Media",
+        "Decision"
+      ],
       "color": null,
       "notes": "Announces the naval 'quarantine'."
     },
@@ -53,6 +80,11 @@
       "label": "Naval quarantine in force",
       "start": "1962-10-24 10:00",
       "end": "1962-11-20 18:00",
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Military"
+      ],
       "color": null,
       "notes": ""
     },
@@ -62,6 +94,11 @@
       "label": "Khrushchev's first letter",
       "start": "1962-10-26 18:00",
       "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy"
+      ],
       "color": null,
       "notes": "Offers withdrawal against a US no-invasion pledge."
     },
@@ -71,8 +108,13 @@
       "label": "Second letter (Turkey missiles)",
       "start": "1962-10-27 10:00",
       "end": null,
+      "startMin": "1962-10-27 08:00",
+      "endMax": "1962-10-27 11:00",
+      "tags": [
+        "Diplomacy"
+      ],
       "color": null,
-      "notes": ""
+      "notes": "Broadcast by Radio Moscow; time approximate."
     },
     {
       "id": "e_mxrn3sotbc1",
@@ -80,8 +122,13 @@
       "label": "U-2 shot down over Cuba",
       "start": "1962-10-27 12:00",
       "end": null,
+      "startMin": "1962-10-27 09:00",
+      "endMax": "1962-10-27 14:00",
+      "tags": [
+        "Military"
+      ],
       "color": null,
-      "notes": "\"Black Saturday\"."
+      "notes": "\"Black Saturday\". Exact time uncertain in this example."
     },
     {
       "id": "e_mxrn3sotcf8",
@@ -89,6 +136,12 @@
       "label": "Withdrawal announced (Radio Moscow)",
       "start": "1962-10-28 09:00",
       "end": null,
+      "startMin": null,
+      "endMax": null,
+      "tags": [
+        "Diplomacy",
+        "Media"
+      ],
       "color": null,
       "notes": ""
     }
@@ -163,6 +216,12 @@
       "color": "#555555"
     }
   ],
+  "settings": {
+    "textSize": "m",
+    "density": "normal",
+    "presentText": 1,
+    "labelTimes": "off"
+  },
   "views": [
     {
       "id": "v_mxrp67bs1fh",

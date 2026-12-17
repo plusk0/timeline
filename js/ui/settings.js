@@ -54,6 +54,7 @@
   function open(anchorEl) {
     TL.ui.closeMenu();
     TL.views.close();
+    if (TL.filter) TL.filter.close();
     anchor = anchorEl || TL.toolbar.buttons.display;
     if (pop) { place(); return; }
     pop = TL.ui.el('div', 'settings-pop');

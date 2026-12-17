@@ -8,10 +8,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const root = path.join(__dirname, "..");
-for (const f of ["time", "model", "store", "importer"]) {
+for (const f of ["time", "model", "store", "importer", "exporter"]) {
   vm.runInThisContext(fs.readFileSync(path.join(root, "js/core", f + ".js"), "utf8"), { filename: f + ".js" });
 }
-const { time, model, Store, importer } = globalThis.TL;
+const { time, model, Store, importer, exporter } = globalThis.TL;
 const U = (y, mo, d, h = 0, mi = 0) => time.mk(y, mo - 1, d, h, mi);
 
 test("parse: ISO, partial, German, negative years", () => {
@@ -190,7 +190,7 @@ test("importer: CSV dialects and mapping", () => {
   assert.equal(table.length, 5);
   assert.equal(table[1][1], "Treffen; intern");
   const map = importer.guessMapping(table[0]);
-  assert.deepEqual(map, { start: 2, end: 3, label: 1, row: 0, color: 4, notes: -1 });
+  assert.deepEqual(map, { start: 2, end: 3, label: 1, row: 0, color: 4, notes: -1, group: -1, tags: -1, startMin: -1, endMax: -1 });
   const doc = model.createDocument();
   const res = importer.apply(doc, table, map, { hasHeader: true });
   assert.equal(res.added, 3); assert.equal(res.skipped, 1);
@@ -209,7 +209,7 @@ test("importer: CSV dialects and mapping", () => {
   const en = importer.parseCSV('Label,Start,End,Notes\n"Say ""hi""",2026-01-01 10:00,2026-01-01 11:00,"multi\nline"\n');
   assert.equal(en[1][0], 'Say "hi"');
   assert.equal(en[1][3], "multi\nline");
-  assert.deepEqual(importer.guessMapping(en[0]), { start: 1, end: 2, label: 0, row: -1, color: -1, notes: 3 });
+  assert.deepEqual(importer.guessMapping(en[0]), { start: 1, end: 2, label: 0, row: -1, color: -1, notes: 3, group: -1, tags: -1, startMin: -1, endMax: -1 });
   assert.equal(importer.detectDelimiter("a\tb\tc\n1\t2\t3"), "\t");
   assert.equal(importer.cellTime("46082.5"), Date.UTC(2026, 2, 1, 12)); // Excel serial
   assert.equal(importer.cellTime("2026"), Date.UTC(2026, 0, 1));        // a year, not a serial
@@ -275,4 +275,99 @@ test("model: display settings", () => {
   assert.deepEqual(back.settings, doc.settings);
   assert.deepEqual(model.fromJSON({ rows: [], events: [] }).settings, model.defaultSettings(), "old files get defaults");
   assert.deepEqual(model.fromJSON({ rows: [], events: [], settings: { textSize: 7 } }).settings.textSize, "m");
+});
+
+
+test("model: tags and uncertain dates", () => {
+  const doc = model.createDocument();
+  const r = doc.rows[0].id;
+  const e = model.addEvent(doc, { rowId: r, start: U(1962, 10, 16), end: U(1962, 10, 22),
+    tags: " Diplomacy, diplomacy; USA |  ", startMin: U(1962, 10, 15), endMax: U(1962, 10, 21) });
+  assert.deepEqual(e.tags, ["Diplomacy", "USA"]);
+  assert.equal(e.startMin, U(1962, 10, 15));
+  assert.equal(e.endMax, null, "endMax before end is dropped");
+  model.update(doc, e.id, { endMax: U(1962, 10, 25), tags: ["b", "A", "a"] });
+  assert.equal(e.endMax, U(1962, 10, 25));
+  assert.deepEqual(e.tags, ["b", "A"]);
+  model.update(doc, e.id, { startMin: U(1962, 10, 17) });            // after start -> dropped
+  assert.equal(e.startMin, null);
+  const m = model.addEvent(doc, { rowId: r, start: U(1962, 3, 1), startMin: U(1962, 1, 1), endMax: U(1962, 5, 1), tags: ["a"] });
+  assert.deepEqual(model.extent(doc), { start: U(1962, 1, 1), end: U(1962, 10, 25) });
+  model.moveEvent(m, time.DAY);
+  assert.equal(m.startMin, U(1962, 1, 2)); assert.equal(m.endMax, U(1962, 5, 2)); assert.equal(m.end, null);
+  assert.deepEqual(model.allTags(doc), ["A", "b"]);
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.deepEqual(back.events, doc.events);
+  const old = model.fromJSON({ rows: [{ id: "r" }], events: [{ rowId: "r", start: "2026" }] });
+  assert.deepEqual(old.events[0].tags, []); assert.equal(old.events[0].startMin, null);
+});
+
+test("model: row groups", () => {
+  const doc = model.createDocument();
+  const [a] = doc.rows;
+  const b = model.addRow(doc, { name: "B" }), c = model.addRow(doc, { name: "C" }), d = model.addRow(doc, { name: "D" });
+  const g = model.addGroup(doc, { name: "NATO" }, [b.id, d.id]);   // non-adjacent rows become contiguous
+  assert.deepEqual(doc.rows.map(r => r.name), ["Row 1", "B", "D", "C"]);
+  assert.deepEqual(model.blocks(doc).map(bl => [bl.group && bl.group.name, bl.rows.map(r => r.name)]),
+    [[null, ["Row 1"]], ["NATO", ["B", "D"]], [null, ["C"]]]);
+  model.moveRow(doc, d.id, -1);                                       // within group
+  assert.deepEqual(doc.rows.map(r => r.name), ["Row 1", "D", "B", "C"]);
+  model.moveRow(doc, a.id, 1);                                        // ungrouped row hops over the whole group
+  assert.deepEqual(doc.rows.map(r => r.name), ["D", "B", "Row 1", "C"]);
+  model.moveGroup(doc, g.id, 5);
+  assert.deepEqual(doc.rows.map(r => r.name), ["Row 1", "C", "D", "B"]);
+  model.update(doc, g.id, { collapsed: 1 });
+  assert.equal(g.collapsed, true);
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.deepEqual(back.groups, doc.groups); assert.deepEqual(back.rows, doc.rows);
+  model.setRowGroup(doc, c.id, g.id);
+  assert.deepEqual(doc.rows.map(r => r.name), ["Row 1", "C", "D", "B"]);
+  model.remove(doc, [g.id]);                                          // removing a group keeps its rows
+  assert.equal(doc.rows.length, 4); assert.ok(doc.rows.every(r => r.groupId === null)); assert.equal(doc.groups.length, 0);
+  const g2 = model.addGroup(doc, {}, [b.id]);
+  model.remove(doc, [b.id]);                                          // last row gone -> group gone
+  assert.equal(model.find(doc, g2.id), null);
+  const bad = model.fromJSON({ rows: [{ id: "x", groupId: "nope" }], events: [] });
+  assert.equal(bad.rows[0].groupId, null);
+});
+
+test("exporter: CSV round trip through the importer", () => {
+  const doc = model.createDocument();
+  doc.rows[0].name = "Lage; intern";
+  const r2 = model.addRow(doc, { name: "Krisenstab" });
+  model.addGroup(doc, { name: "Behörden" }, [r2.id]);
+  model.addEvent(doc, { rowId: r2.id, label: 'Sitzung "A"', start: U(2026, 3, 3, 10), end: U(2026, 3, 3, 12, 15),
+    endMax: U(2026, 3, 3, 13), tags: ["Entscheidung", "intern"], notes: "Zeile 1\nZeile 2", color: "#aa3377" });
+  model.addEvent(doc, { rowId: doc.rows[0].id, label: "Erstmeldung", start: U(2026, 3, 3, 6, 40), startMin: U(2026, 3, 3, 6) });
+  const csv = exporter.toCSV(doc);
+  assert.ok(csv.startsWith("﻿Group;Row;Label;Start;End;Earliest start;Latest end;Tags;Color;Notes\r\n"));
+  assert.match(csv, /"Lage; intern";Erstmeldung;2026-03-03 06:40;;2026-03-03 06:00;/);
+  const table = importer.parseCSV(csv);
+  const map = importer.guessMapping(table[0]);
+  assert.deepEqual(map, { group: 0, row: 1, label: 2, start: 3, end: 4, startMin: 5, endMax: 6, tags: 7, color: 8, notes: 9 });
+  const doc2 = model.createDocument();
+  const res = importer.apply(doc2, table, map, {});
+  assert.equal(res.added, 2); assert.equal(res.groupsCreated, 1);
+  const strip = d => d.events.map(e => ({ row: d.rows.find(r => r.id === e.rowId).name, label: e.label, start: e.start, end: e.end,
+    startMin: e.startMin, endMax: e.endMax, tags: e.tags, color: e.color, notes: e.notes })).sort((x, y) => x.start - y.start);
+  assert.deepEqual(strip(doc2), strip(doc));
+  assert.deepEqual(doc2.groups.map(g => g.name), ["Behörden"]);
+  assert.equal(doc2.rows.find(r => r.name === "Krisenstab").groupId, doc2.groups[0].id);
+  // a lone "Group" column still means the row (backwards compatible)
+  assert.deepEqual(importer.guessMapping(["Group", "Label", "Date"]).row, 0);
+  assert.equal(exporter.toCSV(doc, { delimiter: ",", bom: false, events: [] }), "Group,Row,Label,Start,End,Earliest start,Latest end,Tags,Color,Notes\r\n");
+});
+
+test("exporter: cells that Excel would read as formulas are guarded and round-trip", () => {
+  const doc = model.createDocument();
+  model.addEvent(doc, { rowId: doc.rows[0].id, label: "=SUM(A1)", start: time.parse("-0500-03-01"), notes: "@home", tags: ["+1"] });
+  const csv = exporter.toCSV(doc);
+  assert.match(csv, /;'=SUM\(A1\);'-0500-03-01;/);
+  assert.match(csv, /;'\+1;;'@home/);
+  const doc2 = model.createDocument();
+  const t = importer.parseCSV(csv);
+  importer.apply(doc2, t, importer.guessMapping(t[0]), {});
+  const e = doc2.events[0];
+  assert.equal(e.label, "=SUM(A1)"); assert.equal(e.notes, "@home"); assert.deepEqual(e.tags, ["+1"]);
+  assert.equal(e.start, time.parse("-0500-03-01"));
 });

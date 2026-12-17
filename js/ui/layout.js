@@ -63,7 +63,10 @@
       LABEL_PAD: Math.round(6 * t),
       LABEL_GAP: Math.round(6 * t),
       LANE_GAP: Math.round(10 * t * d),
-      DIAMOND: r1(barH * 0.35)
+      DIAMOND: r1(barH * 0.35),
+      GROUP_H: Math.round(24 * t),                       // header band of an expanded group
+      MINI_BAR: Math.max(5, Math.round(7 * t)),          // summary row of a collapsed group
+      MINI_LANE: Math.max(5, Math.round(7 * t)) + Math.max(4, Math.round(5 * t * d))
     };
     m.LABEL_FONT = m.LABEL_SIZE + 'px ' + FONT_FAMILY;
     m.TOP_H = m.AXIS_MAJOR + m.AXIS_MINOR + m.BAND;
@@ -142,28 +145,45 @@
 
   /**
    * Computes the full layout of the document for a view {start, msPerPx, width}.
-   * Returns { rows: [{row, index, y, h, lanes}], boxes: {id: box}, rowById: {id: rowLayout}, height,
-   *           band: markers(doc), topH }
-   * box = { ev, row, rowIndex, lane, moment, x0, x1, y, h, cy, inside, text, labelX, labelW, color, floating }
+   * Returns { rows, rowById, groups, slots, boxes, height, band: markers(doc), topH }:
+   *  - slots: everything stacked vertically, in display order (TL.model.blocks): row slots
+   *    { kind: 'row', row, index, y, h, lanes, pad, group }, the thin header band of an expanded
+   *    group { kind: 'band', group, y, h, rows } and the summary row of a collapsed group
+   *    { kind: 'summary', group, rows, y, h, lanes, pad };
+   *  - rows / rowById: the row slots only (rows inside collapsed groups have none);
+   *  - groups: the band and summary slots; summaryByRow: {rowId: summary slot} for collapsed rows.
+   * box = { ev, row, rowIndex, slot, lane, moment, x0, x1, y, h, cy, inside, text, labelX, labelW,
+   *         color, floating, dim, ux0, ux1 (uncertainty tail ends or null), occ0, occ1, mini }
+   * Events in a collapsed group get small "mini" boxes in the group's summary row (no labels).
    *
    * opts.drag (during an event drag) = { float: {id: true}, lanes: {id: lane}, rowH: {rowId: px} }:
    * the dragged events do not take part in lane stacking (they float on top in their original lane)
    * and rows keep at least their height from the drag start, so nothing shifts under the pointer.
+   * opts.filter = { match(ev) -> bool, hide }: events that do not match are left out (hide) or
+   * marked dim (box.dim).
    */
   function compute(doc, view, opts) {
     useSettings(doc.settings);
     var drag = opts && opts.drag || null;
+    var filter = opts && opts.filter || null;
     var times = doc.settings && doc.settings.labelTimes;
     var span = view.width * view.msPerPx;
-    var rowsOut = [], rowById = {}, boxes = {};
-    var byRow = {};
-    doc.rows.forEach(function (r) { byRow[r.id] = []; });
-    doc.events.forEach(function (e) { if (byRow[e.rowId]) byRow[e.rowId].push(e); });
+    var rowsOut = [], rowById = {}, boxes = {}, slots = [], groupsOut = [], summaryByRow = {};
+    var byRow = {}, rowIndex = {};
+    doc.rows.forEach(function (r, i) { byRow[r.id] = []; rowIndex[r.id] = i; });
+    doc.events.forEach(function (e) {
+      if (!byRow[e.rowId]) return;
+      if (filter && filter.hide && !filter.match(e)) return;
+      byRow[e.rowId].push(e);
+    });
+    var dimmed = function (e) { return !!filter && !filter.hide && !filter.match(e); };
+    var blocks = TL.model && TL.model.blocks && doc.groups ? TL.model.blocks(doc) : doc.rows.map(function (r) { return { group: null, rows: [r] }; });
 
     var y = 0;
-    doc.rows.forEach(function (row, ri) {
+    function layoutRow(row, group) {
+      var ri = rowIndex[row.id], si = slots.length;
       var list = byRow[row.id].slice().sort(function (a, b) {
-        return a.start - b.start || ((b.end == null ? a.start : b.end) - (a.end == null ? a.start : a.end)) || (a.id < b.id ? -1 : 1);
+        return occStart(a) - occStart(b) || a.start - b.start || ((b.end == null ? a.start : b.end) - (a.end == null ? a.start : a.end)) || (a.id < b.id ? -1 : 1);
       });
       var laneEnds = []; // right-most occupied px per lane
       var floating = [];
@@ -171,10 +191,11 @@
         var moment = ev.end == null;
         var name = ev.label || '';
         var tt = name && times && times !== 'off' ? labelTime(ev, times, span) : '';
+        if (tt && isApprox(ev, times)) tt = APPROX + tt;
         var label = tt ? tt + ' ' + name : name;
         var lw = label ? measure(label) : 0;
-        var b = { ev: ev, row: row, rowIndex: ri, moment: moment, color: ev.color || row.color, labelW: lw, text: label, timeLen: tt.length,
-          after: '', afterX: 0, afterW: 0 };
+        var b = { ev: ev, row: row, rowIndex: ri, slot: si, moment: moment, color: ev.color || row.color, labelW: lw, text: label, timeLen: tt.length,
+          after: '', afterX: 0, afterW: 0, dim: dimmed(ev) };
         if (moment) {
           var x = xOf(view, ev.start);
           b.x0 = x - C.DIAMOND; b.x1 = x + C.DIAMOND; b.cx = x;
@@ -194,12 +215,12 @@
           b.labelX = b.inside ? b.x0 + C.LABEL_PAD + 2 : b.x1 + C.LABEL_GAP;
         }
         b.right = rightEdge(b);
+        uncertainty(b, view);
         if (drag && drag.float[ev.id]) { b.floating = true; floating.push(b); return b; }
-        var occEnd = b.right;
-        // first lane whose last occupant ends before this one starts
+        // first lane whose last occupant ends before this one (including its uncertainty) starts
         var lane = 0;
-        while (lane < laneEnds.length && laneEnds[lane] + C.LANE_GAP > b.x0) lane++;
-        laneEnds[lane] = occEnd;
+        while (lane < laneEnds.length && laneEnds[lane] + C.LANE_GAP > b.occ0) lane++;
+        laneEnds[lane] = b.occ1;
         b.lane = lane;
         return b;
       });
@@ -209,19 +230,110 @@
       }
       floating.forEach(function (b) { b.lane = Math.max(0, Math.min(lanes - 1, drag.lanes[b.ev.id] || 0)); });
       var h = lanes * C.LANE_H + 2 * C.ROW_PAD;
-      var rl = { row: row, index: ri, y: y, h: h, lanes: lanes, pad: 0 };
+      var rl = { kind: 'row', row: row, index: ri, slot: si, y: y, h: h, lanes: lanes, pad: 0, group: group || null };
       items.forEach(function (b) {
         b.y = y + C.ROW_PAD + b.lane * C.LANE_H + (C.LANE_H - C.BAR_H) / 2;
         b.h = C.BAR_H;
         b.cy = b.y + C.BAR_H / 2;
         boxes[b.ev.id] = b;
       });
+      slots.push(rl);
       rowsOut.push(rl);
       rowById[row.id] = rl;
       y += h;
+    }
+
+    blocks.forEach(function (bl) {
+      var g = bl.group;
+      if (!g) { layoutRow(bl.rows[0], null); return; }
+      if (g.collapsed) {
+        var sm = summary(g, bl.rows, byRow, rowIndex, view, y, slots.length, dimmed);
+        sm.boxes.forEach(function (b) { boxes[b.ev.id] = b; });
+        delete sm.boxes;
+        bl.rows.forEach(function (r) { summaryByRow[r.id] = sm; });
+        slots.push(sm); groupsOut.push(sm);
+        y += sm.h;
+        return;
+      }
+      var band = { kind: 'band', group: g, rows: bl.rows, slot: slots.length, y: y, h: C.GROUP_H, pad: 0 };
+      slots.push(band); groupsOut.push(band);
+      y += band.h;
+      bl.rows.forEach(function (r) { layoutRow(r, g); });
     });
     var band = markers(doc);
-    return { rows: rowsOut, rowById: rowById, boxes: boxes, height: y, band: band, topH: C.AXIS_MAJOR + C.AXIS_MINOR + band.h };
+    return { rows: rowsOut, rowById: rowById, groups: groupsOut, slots: slots, summaryByRow: summaryByRow,
+      boxes: boxes, height: y, band: band, topH: C.AXIS_MAJOR + C.AXIS_MINOR + band.h };
+  }
+
+  // ---- uncertainty ----------------------------------------------------------------------------
+  /** Left end of what an event occupies in time (its earliest possible start). */
+  function occStart(ev) { return ev.startMin != null ? Math.min(ev.startMin, ev.start) : ev.start; }
+  /**
+   * Uncertainty tails of a box (pure geometry, mutates b): ux0 = x of the earliest start (or null),
+   * ux1 = x of the latest end (or null); occ0 / occ1 = horizontal extent that counts for lane
+   * stacking (bar, label, time after the bar, and both tails). Labels keep their place at the bar.
+   */
+  function uncertainty(b, view) {
+    var ev = b.ev;
+    b.ux0 = ev.startMin != null && ev.startMin < ev.start ? xOf(view, ev.startMin) : null;
+    var last = ev.end == null ? ev.start : ev.end;
+    b.ux1 = ev.endMax != null && ev.endMax > last ? xOf(view, ev.endMax) : null;
+    b.occ0 = b.ux0 != null ? Math.min(b.ux0, b.x0) : b.x0;
+    b.occ1 = Math.max(b.right != null ? b.right : rightEdge(b), b.ux1 != null ? b.ux1 : -Infinity);
+    return b;
+  }
+  /** Whether the time shown in front of a label is uncertain (then it gets the APPROX mark):
+   *  "start" mode: the start (or a milestone) has an earliest bound; "range": either bound. */
+  var APPROX = '≈';   // ≈
+  function isApprox(ev, mode) {
+    if (!mode || mode === 'off') return false;
+    if (ev.startMin != null) return true;
+    return (mode === 'range' || ev.end == null) && ev.endMax != null;
+  }
+
+  // ---- collapsed groups: summary row ----------------------------------------------------------
+  var SUMMARY_LANES = 3;
+  /**
+   * Summary row of a collapsed group: every member event drawn small (thin bars, small diamonds,
+   * no labels), packed by pixel overlap into at most SUMMARY_LANES lanes (crowded events share the
+   * lane that frees up first). Returns the slot { kind: 'summary', group, rows, y, h, lanes, pad,
+   * boxes: [mini boxes] }. Pure apart from text-free geometry.
+   */
+  function summary(group, rows, byRow, rowIndex, view, y, si, dimmed) {
+    var list = [];
+    rows.forEach(function (r) { byRow[r.id].forEach(function (e) { list.push({ ev: e, row: r }); }); });
+    list.sort(function (a, b) { return a.ev.start - b.ev.start || (a.ev.id < b.ev.id ? -1 : 1); });
+    var r = C.MINI_BAR / 2 + 2, ends = [], gap = 3, out = [];   // r: half width of a small diamond
+    list.forEach(function (it) {
+      var ev = it.ev, moment = ev.end == null, b;
+      if (moment) {
+        var x = xOf(view, ev.start);
+        b = { x0: x - r, x1: x + r, cx: x };
+      } else {
+        var x0 = xOf(view, ev.start);
+        b = { x0: x0, x1: Math.max(xOf(view, ev.end), x0 + 2) };
+      }
+      var lane = 0;
+      while (lane < ends.length && ends[lane] + gap > b.x0) lane++;
+      if (lane >= SUMMARY_LANES) {
+        lane = 0;
+        for (var k = 1; k < ends.length; k++) if (ends[k] < ends[lane]) lane = k;
+      }
+      ends[lane] = Math.max(ends[lane] == null ? -Infinity : ends[lane], b.x1);
+      b.ev = ev; b.row = it.row; b.rowIndex = rowIndex[it.row.id]; b.slot = si; b.moment = moment; b.mini = true;
+      b.color = ev.color || it.row.color; b.text = ''; b.labelW = 0; b.inside = true; b.after = ''; b.afterX = 0; b.afterW = 0;
+      b.lane = lane; b.dim = dimmed(ev); b.right = b.x1; b.ux0 = b.ux1 = null; b.occ0 = b.x0; b.occ1 = b.x1;
+      out.push(b);
+    });
+    var lanes = Math.max(1, ends.length);
+    var h = Math.max(C.LANE_H + 2 * C.ROW_PAD, 2 * C.ROW_PAD + lanes * C.MINI_LANE);
+    var top = y + Math.round((h - lanes * C.MINI_LANE) / 2);
+    out.forEach(function (b) {
+      b.y = top + b.lane * C.MINI_LANE + (C.MINI_LANE - C.MINI_BAR) / 2;
+      b.h = C.MINI_BAR;
+      b.cy = b.y + C.MINI_BAR / 2;
+    });
+    return { kind: 'summary', group: group, rows: rows, slot: si, y: y, h: h, lanes: lanes, pad: 0, boxes: out };
   }
 
   /**
@@ -256,27 +368,43 @@
     return nat.map(function (h, i) { return h + extra[i]; });
   }
 
+  /** The slots that grow when the presentation fills the screen: rows and summary rows (group
+   *  header bands keep their height). Their natural heights are what `basis` refers to. */
+  function stretchable(lay) {
+    return (lay.slots || lay.rows).filter(function (s) { return s.kind !== 'band'; });
+  }
+
   /**
    * Presentation fill: stretches the rows of a computed layout so they fill `avail` px (see
    * fillHeights). Each row's lane block stays vertically centred in its taller row (r.pad = the
-   * extra space above it); event boxes move along, lanes keep their spacing. Mutates and returns lay.
+   * extra space above it); event boxes move along, lanes keep their spacing. Group header bands
+   * keep their height. Mutates and returns lay.
    */
   function stretch(lay, avail, maxF, basis) {
-    var nat = lay.rows.map(function (r) { return r.h; });
-    var hs = fillHeights(nat, avail, maxF || 3, basis);
-    var y = 0, shift = [];
-    lay.rows.forEach(function (r, i) {
-      var pad = Math.floor((hs[i] - r.h) / 2);
+    var slots = lay.slots || lay.rows, grow = stretchable(lay), fixed = 0;
+    slots.forEach(function (s) { if (s.kind === 'band') fixed += s.h; });
+    var hs = fillHeights(grow.map(function (r) { return r.h; }), avail - fixed, maxF || 3, basis);
+    var y = 0, shift = [], gi = 0;
+    slots.forEach(function (r, i) {
+      var h = r.kind === 'band' ? r.h : hs[gi++];
+      var pad = Math.floor((h - r.h) / 2);
       shift[i] = y - r.y + pad;
-      r.y = y; r.h = hs[i]; r.pad = pad;
+      r.y = y; r.h = h; r.pad = pad;
       y += r.h;
     });
     for (var id in lay.boxes) {
-      var b = lay.boxes[id], d = shift[b.rowIndex] || 0;
+      var b = lay.boxes[id], d = shift[b.slot != null ? b.slot : b.rowIndex] || 0;
       b.y += d; b.cy += d;
     }
     lay.height = y;
     return lay;
+  }
+
+  /** Slot (row, group band or summary row) at body y, or null past the end / without rows. */
+  function slotAt(lay, y) {
+    var slots = lay.slots || lay.rows;
+    for (var i = 0; i < slots.length; i++) if (y >= slots[i].y && y < slots[i].y + slots[i].h) return slots[i];
+    return null;
   }
 
   /** Row layout at body y (clamped to first/last row), or null if there are no rows. */
@@ -298,7 +426,9 @@
 
   // ---- row header column ----------------------------------------------------------------------
   var HEADER_CHROME = 34;   // colour chip, gaps and padding around the name (HTML header and export)
-  var HEADER_MAX = 320;     // at text size M; scales with the text size
+  var HEADER_MAX = 320;
+  var GROUP_INDENT = 12;    // member rows of a group are indented by this much
+  var GROUP_CHROME = 40;    // chevron + colour chip + count of a group header (beyond HEADER_CHROME)     // at text size M; scales with the text size
   /**
    * Width of the row header column: wide enough for the longest row name at the current text size,
    * at least `minW`, at most HEADER_MAX × text scale (and `limitW` when given, e.g. a share of the
@@ -307,7 +437,9 @@
   function headerWidth(doc, minW, limitW) {
     useSettings(doc.settings);
     var font = '600 ' + C.HEADER_SIZE + 'px ' + FONT_FAMILY, need = 0;
-    doc.rows.forEach(function (r) { if (r.name) need = Math.max(need, measure(r.name, font)); });
+    doc.rows.forEach(function (r) { if (r.name) need = Math.max(need, measure(r.name, font) + (r.groupId ? GROUP_INDENT : 0)); });
+    // group names sit after a chevron, a colour chip and before a row count
+    (doc.groups || []).forEach(function (g) { if (g.name) need = Math.max(need, measure(g.name, font) + GROUP_CHROME); });
     var max = Math.round(HEADER_MAX * C.TEXT_SCALE);
     if (limitW > 0) max = Math.min(max, limitW);
     return Math.max(minW, Math.min(max, Math.ceil(need) + HEADER_CHROME));
@@ -386,7 +518,7 @@
   useSettings(null);
 
   TL.layout = {
-    C: C, metrics: metrics, useSettings: useSettings, labelTime: labelTime, rightEdge: rightEdge, headerWidth: headerWidth, HEADER_CHROME: HEADER_CHROME, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, fillHeights: fillHeights, stretch: stretch, rowAt: rowAt, markers: markers, clampX: clampX,
+    C: C, metrics: metrics, slotAt: slotAt, stretchable: stretchable, uncertainty: uncertainty, isApprox: isApprox, APPROX: APPROX, summary: summary, GROUP_INDENT: GROUP_INDENT, useSettings: useSettings, labelTime: labelTime, rightEdge: rightEdge, headerWidth: headerWidth, HEADER_CHROME: HEADER_CHROME, measure: measure, fit: fit, xOf: xOf, tOf: tOf, compute: compute, fillHeights: fillHeights, stretch: stretch, rowAt: rowAt, markers: markers, clampX: clampX,
     color: { mix: mix, luminance: luminance, deepen: deepen, hexToRgb: hexToRgb }
   };
 })();

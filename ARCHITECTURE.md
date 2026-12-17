@@ -24,7 +24,8 @@ on Windows 11 (file:// URL, no server, no build step, no network).
 | `README.md`, `Timeline.cmd`, `examples/*` | lead |
 
 Script load order in `index.html`:
-`js/core/time.js, model.js, store.js, xlsx.js, importer.js, fileio.js`, then `js/ui/*.js`, then `js/main.js`.
+`js/core/time.js, model.js, store.js, xlsx.js, importer.js, exporter.js, fileio.js`, then `js/ui/*.js`, then `js/main.js`.
+(`js/ui/export.js` adds the image exports to the core `TL.exporter` object; `filter.js` and `table.js` load after `minimap.js`.)
 
 ## Document model (in memory)
 
@@ -32,8 +33,12 @@ Script load order in `index.html`:
 doc = {
   version: 1,
   title: "Untitled timeline",
-  rows:   [{ id, name, color }],                       // order = display order
-  events: [{ id, rowId, label, start, end, color, notes }],
+  rows:   [{ id, name, color, groupId }],              // order = display order; groupId null = ungrouped
+  groups: [{ id, name, color, collapsed }],            // collapsible row groups; a group's rows are
+                                                       // contiguous in rows[] (model.normalizeOrder)
+  events: [{ id, rowId, label, start, end, color, notes, tags, startMin, endMax }],
+          // tags: string[]. startMin/endMax: ms or null = uncertainty ("earliest start" < start,
+          // "latest end" > end, or > start for milestones); invalid bounds are dropped.
           // start: ms. end: ms or null (null = single moment / milestone). end >= start.
           // color: "#rrggbb" or null (null = inherit row color)
   phases: [{ id, label, time, color, dash }],          // vertical phase lines. dash: true/false
@@ -79,6 +84,11 @@ IDs are strings like `"e_k3j2h1"`, unique within a document.
 | `remove(doc, ids)` | Removes items, cascading: row → its events → their links. |
 | `moveRow(doc, rowId, delta)`, `moveView(doc, viewId, delta)` | Reorder. |
 | `setSettings(doc, patch)` → settings, `normalizeSettings(raw)`, `defaultSettings()`, `SETTINGS` (allowed values) | Display settings; invalid values fall back to defaults. |
+| `normalizeTags(v)`, `allTags(doc)` | Tags from array or "a, b; c"; all tags sorted. |
+| `moveEvent(ev, delta)` | Shift start/end **and** startMin/endMax (use for drags). |
+| `addGroup(doc, props, rowIds)` → group | New group containing rowIds (a group without rows is dropped). |
+| `setRowGroup(doc, rowId, groupId\|null)`, `ungroup(doc, groupId)`, `moveGroup(doc, groupId, delta)` | Group membership / dissolve (rows stay) / reorder a whole group. `remove()` of a group = ungroup. |
+| `blocks(doc)` → `[{ group\|null, rows }]` | Display blocks in order (ungrouped rows are single-row blocks). `moveRow` is block-aware: within a group, or hopping whole groups. |
 | `duplicate(doc, ids)` → new ids | Copies events/phases/spans (offset none). |
 | `extent(doc)` → `{start, end} \| null` | Min/max over events, phases, spans. |
 | `PALETTE` | 10 well-distinguishable colors (`#rrggbb`). |
@@ -121,8 +131,14 @@ quietly before saving).
 | Function | Description |
 |---|---|
 | `readTable(file)` → `Promise<string[][]>` | `.csv`/`.tsv`/`.txt` (delimiter auto-detected `; , \t`, quoted fields, BOM) or `.xlsx` (first sheet, via `TL.xlsx`). Excel date serials become `YYYY-MM-DD HH:MM` strings. |
-| `guessMapping(header)` → `{row, label, start, end, color, notes}` | Column indexes (or -1), matching English and German header names (Row/Group/Zeile/Gruppe/Prozess, Label/Title/Name/Ereignis, Start/Begin/Beginn/Von/Datum, End/Ende/Bis, Color/Farbe, Notes/Notizen/Beschreibung). |
+| `guessMapping(header)` → `{row, group, label, start, end, startMin, endMax, tags, color, notes}` (`FIELDS` lists them) | Column indexes (or -1), matching English and German header names (Row/Group/Zeile/Gruppe/Prozess, Label/Title/Name/Ereignis, Start/Begin/Beginn/Von/Datum, End/Ende/Bis, Color/Farbe, Notes/Notizen/Beschreibung). |
 | `apply(doc, table, mapping, {hasHeader})` → `{added, skipped, errors[]}` | Adds events; creates rows by name when missing. Mutates doc (call inside `store.change`). |
+
+## `TL.exporter`
+
+`toCSV(doc, { delimiter=";", bom=true, events? })` → CSV text (Excel-friendly; `events` = subset such as the
+filtered list). Columns `Group, Row, Label, Start, End, Earliest start, Latest end, Tags, Color, Notes` — the
+importer recognises all of them, so export → edit in Excel → import round-trips. `table(doc, events?)` → string[][].
 
 ## `TL.xlsx`
 
@@ -135,6 +151,17 @@ Rendering, layout (lane stacking of overlapping events, label placement), intera
 zoom, pan, links), inspector, toolbar, import dialog, and export (SVG / PNG / Print→PDF) live in `js/ui/*`.
 
 Notes on the UI internals other modules rely on:
+
+- Toolbar (`js/ui/toolbar.js`): the **File menu** (☰ in front of the title: New, Open, Save, Save as,
+  Import CSV/Excel, Export SVG / PNG / Print or PDF / CSV) holds the rarely used file commands; the bar
+  keeps Save, Undo/Redo, the add tools and Link (left), and search, Table, zoom (readout between the
+  buttons), Snap, Display, Overview, Save view, Views, Present and Inspector (right). Snap is a magnet
+  button with a menu of steps; the button names a fixed step ("1 d"), shows nothing for Auto and is
+  faded when Off. `TL.ui.menu(anchor, items, opts)`: items `{icon, label, key, onClick, checked,
+  disabled}`, `{sep: true}`, `{heading}`; `checked` makes radio items; a second click on the anchor
+  closes the menu. `toolbar.fit()` sets `.tight` (zoom readout hidden, search field narrower) when the
+  bar overflows or the title would be cut below 300 px; it runs on resize, title changes and when the
+  search field opens or its count appears. Fits 1280 px with the inspector open and the search active.
 
 - `TL.layout.compute(doc, view, opts?)` → `{ rows, rowById, boxes, height, band, topH }`. `band` is
   `TL.layout.markers(doc)`: spans packed into sub-rows by time overlap, phase flags in their own sub-row
@@ -216,3 +243,53 @@ Notes on the UI internals other modules rely on:
     each gets at least 4 px; otherwise the strip draws a neutral density chart (events running per
     pixel column, square-root scale). View markers are spread apart when they would overlap. Pure
     helpers `domain`, `scale`, `hitFrame`, `bands`, `density`, `spread` are unit-tested.
+- Groups, uncertainty, filter, table (`layout.js`, `render.js`, `filter.js`, `table.js`):
+  - `TL.layout.compute` lays out **slots** in `TL.model.blocks` order: `lay.slots` = row slots
+    (`{kind:'row', row, group, …}`), the thin header band of an expanded group (`{kind:'band'}`, height
+    `C.GROUP_H`) and the **summary row** of a collapsed group (`{kind:'summary', rows, lanes}`).
+    `lay.rows`/`rowById` hold only the row slots; `lay.groups` the bands/summaries; `summaryByRow`
+    maps rows of collapsed groups to their summary. A summary row draws every member event as a small
+    mark (`box.mini`, no label; at most 3 lanes, overflow shares the lane that frees first) in solid
+    event colours with a white rim (bars with a dark start cap, diamonds on top), so a filter's dimming
+    stays distinguishable from "collapsed". Boxes carry
+    `slot`; `stretch` grows rows and summaries, bands keep their height; `slotAt(lay, y)`. Links between
+    two events of one collapsed group are not drawn, others attach to the mini marks. Row headers
+    (HTML `.gh` / `.rh.in-group`, export `render.headers`) follow the slots; member rows are indented
+    by `GROUP_INDENT` (counted in `headerWidth`, as are group names). Collapsing is a doc change
+    (`app.toggleGroup(id, all)`: chevron, Alt+click = all groups, double-click on a band/summary);
+    presentation and exports render groups but never toggle them. Group UI: row inspector "Group"
+    select (None / groups / New group…), Ctrl/Shift+click row headers → "Group rows"; group inspector
+    (name, colour, Expanded/Collapsed, move, Ungroup, delete with rows after a confirm); Delete on a
+    selected group = ungroup. Row header drag (`interact.rowDropTarget` / `applyRowDrop`, unit-tested):
+    the lower half of a band or a member row joins the group, between blocks = ungrouped; group header
+    drag = `moveGroup`.
+  - Uncertainty: `layout.uncertainty(box)` sets `ux0`/`ux1` (tail ends, px) and `occ0`/`occ1`, which
+    lane stacking uses (rows are sorted by earliest start); labels stay positioned from the bar.
+    `render.body` draws fading tails (per-colour `linearGradient`s `tlFade…`, `tlFadeX…` in exports) at
+    ~36 % bar height, milestones a 3 px whisker; tooltips via `render.uncertaintyText`. Label times of
+    uncertain values get "≈" (`layout.isApprox`: start mode = uncertain start, range = either bound).
+    The single selected event gets bracket handles at the tail ends ("[" earliest, "]" latest;
+    `data-part` `umin`/`umax`; hidden where they would sit on its label or within 6 px of a bar edge,
+    which stays resizable). Event drags use `TL.model.moveEvent`; edge resizes shift the matching bound
+    by the same delta, and so do typed start/end edits (`TL.inspector.editStart/editEnd`, also used by
+    the table and the Duration/Milestone switch), so a typed time never silently drops a bound.
+  - Filter (`TL.filter`, UI state `app.filter = {q, tags, hide}`, not saved; reset on opening a file):
+    `matcher(doc, f)` (pure): every query word in label/notes/tags/row/group name (case and accent
+    insensitive) AND any of the chosen tags. `TL.filter.current()` → `{match, hide}` or null, passed as
+    `compute(…, {filter})`: hide = left out of the layout, dim = `box.dim` (opacity `render.DIM`).
+    Applies to timeline, table, minimap, presentation and SVG/PNG/print (exports show what the screen
+    shows); the CSV export writes only matching events. Toolbar: magnifier → field (Ctrl+F, overriding
+    the browser's find; Esc clears the query, then the tags, then closes) with match count, clear and a
+    filter popover (tag chips with counts, Dim/Hide). Hiding drops hidden events from the selection.
+  - Table view (`TL.table`, `#tableView`, `app.mode` 'timeline' | 'table', key T, remembered in
+    localStorage): sortable columns (`table.ordered`, unit-tested), inline editing of label / start /
+    end / tags / notes with the inspector's rules (`TL.inspector.editStart/editEnd`), multi-line notes
+    read-only; selection shared; ↑/↓ move the selection (or between fields); double-click or the locate
+    button → `app.reveal(id, {timeline: true})` centres the event on the timeline. Rebuilt on doc /
+    filter / sort changes only (focused field and caret restored), selection changes only toggle classes.
+    Timeline-only tools are disabled in the toolbar while the table is shown. The hidden timeline is
+    not rendered then; `view.width` is taken from the table's width minus the row header column, so
+    the visible range (saved with the file, used for views and new items) stays the timeline's.
+  - Inspector: tag chips (`tagEditor`: Enter/comma adds, autocomplete from `allTags`, Backspace removes;
+    multi-selection adds/removes for all, partial tags shown outlined) and a "± Uncertainty" disclosure
+    (open when the event has bounds; earliest start / latest end, validated against start/end).

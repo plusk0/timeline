@@ -176,6 +176,14 @@
       return;
     }
 
+    // Group band / summary row background: click selects the group, double-click toggles it
+    var slot = L.slotAt(app.lay, p.y);
+    if (slot && slot.kind !== 'row') {
+      if (dbl) { app.toggleGroup(slot.group.id); return; }
+      startPan(e, els.body, function (cancelled, moved) { if (!moved && !cancelled) app.select([slot.group.id]); });
+      return;
+    }
+
     // Empty background
     if (dbl) {
       var doc = app.store.doc;
@@ -211,22 +219,36 @@
     var wasSelected = app.sel.has(id);
     if (!wasSelected) app.select([id], additive);
     var doc = app.store.doc;
-    var rowIndex = {};
-    doc.rows.forEach(function (r, i) { rowIndex[r.id] = i; });
-    // Resizing affects only the grabbed event; moving affects the whole (event) selection
-    var ids = part === 'l' || part === 'r' ? [id] : Array.from(app.sel).filter(function (x) { return app.kindOf(x) === 'event'; });
+    var box0 = app.lay.boxes[id];
+    // events drawn small in a collapsed group are selected, not dragged
+    if (box0 && box0.mini) {
+      startDrag(e, els.body, { gesture: false, move: function () {}, onEnd: function (c, moved) {
+        if (!moved && !additive && app.sel.size > 1) app.select([id]);
+      } });
+      return;
+    }
+    // rows that can be dropped into: the visible ones (rows of collapsed groups have no lane)
+    var vis = {};
+    app.lay.rows.forEach(function (r, i) { vis[r.row.id] = i; });
+    // Resizing / uncertainty bounds affect only the grabbed event; moving the whole (event) selection
+    var single = part === 'l' || part === 'r' || part === 'umin' || part === 'umax';
+    var ids = single ? [id] : Array.from(app.sel).filter(function (x) { return app.kindOf(x) === 'event'; });
     if (ids.indexOf(id) < 0) ids.push(id);
     var orig = {};
-    ids.forEach(function (x) { var ev = M.find(doc, x).item; orig[x] = { start: ev.start, end: ev.end, row: rowIndex[ev.rowId] }; });
+    ids.forEach(function (x) {
+      var ev = M.find(doc, x).item;
+      orig[x] = { start: ev.start, end: ev.end, startMin: ev.startMin, endMax: ev.endMax, rowId: ev.rowId, vis: vis[ev.rowId] };
+    });
     var prim = orig[id];
     var minRow = Infinity, maxRow = -Infinity;
-    ids.forEach(function (x) { minRow = Math.min(minRow, orig[x].row); maxRow = Math.max(maxRow, orig[x].row); });
+    ids.forEach(function (x) { if (orig[x].vis != null) { minRow = Math.min(minRow, orig[x].vis); maxRow = Math.max(maxRow, orig[x].vis); } });
     var isMoment = prim.end == null;
-    if (isMoment) part = 'move';
+    if (isMoment && (part === 'l' || part === 'r')) part = 'move';
+    var labels = { move: ids.length > 1 ? 'Move events' : 'Move event', l: 'Resize event', r: 'Resize event', umin: 'Earliest start', umax: 'Latest end' };
 
     startDrag(e, els.body, {
       gesture: true, autoScroll: part === 'move' ? 'xy' : 'x',
-      label: part === 'move' ? (ids.length > 1 ? 'Move events' : 'Move event') : 'Resize event',
+      label: labels[part] || 'Move event',
       onBegin: function () {
         // freeze the rows: dragged events float, no row changes height under the pointer
         var lay = app.lay, fl = {}, lanes = {}, rowH = {};
@@ -237,22 +259,38 @@
       move: function (dx, dy, p, alt, dtRaw) {
         var d = app.store.doc;
         var find = function (x) { var f = M.find(d, x); return f && f.item; };
+        var reset = function (ev, o) { ev.start = o.start; ev.end = o.end; ev.startMin = o.startMin; ev.endMax = o.endMax; };
         if (part === 'move') {
           var ns = app.snap(prim.start + dtRaw, alt), dt = ns - prim.start;
-          var target = L.rowAt(app.lay, p.y);
-          var dRow = target ? target.index - prim.row : 0;
-          dRow = Math.max(-minRow, Math.min(d.rows.length - 1 - maxRow, dRow));
+          var target = L.rowAt(app.lay, p.y), rows = app.lay.rows;
+          var dRow = target && prim.vis != null ? vis[target.row.id] - prim.vis : 0;
+          if (minRow <= maxRow) dRow = Math.max(-minRow, Math.min(rows.length - 1 - maxRow, dRow || 0));
           ids.forEach(function (x) {
             var ev = find(x), o = orig[x];
             if (!ev) return;
-            ev.start = o.start + dt;
-            ev.end = o.end == null ? null : o.end + dt;
-            ev.rowId = d.rows[o.row + dRow].id;
+            reset(ev, o);
+            M.moveEvent(ev, dt);   // keeps the uncertainty bounds with the event
+            ev.rowId = o.vis != null ? rows[o.vis + dRow].row.id : o.rowId;
           });
         } else {
           var ev = find(id);
-          if (part === 'l') ev.start = Math.min(app.snap(prim.start + dtRaw, alt), prim.end);
-          else ev.end = Math.max(app.snap(prim.end + dtRaw, alt), prim.start);
+          if (!ev) return;
+          reset(ev, prim);
+          var last = prim.end == null ? prim.start : prim.end;
+          if (part === 'l') {
+            // the earliest start moves along, so the uncertainty keeps its width
+            ev.start = Math.min(app.snap(prim.start + dtRaw, alt), prim.end);
+            if (prim.startMin != null) ev.startMin = prim.startMin + (ev.start - prim.start);
+          } else if (part === 'r') {
+            ev.end = Math.max(app.snap(prim.end + dtRaw, alt), prim.start);
+            if (prim.endMax != null) ev.endMax = prim.endMax + (ev.end - prim.end);
+          } else if (part === 'umin') {
+            var t0 = app.snap(prim.startMin + dtRaw, alt);
+            ev.startMin = t0 < prim.start ? t0 : null;    // dragged onto the start: no uncertainty
+          } else if (part === 'umax') {
+            var t1 = app.snap(prim.endMax + dtRaw, alt);
+            ev.endMax = t1 > last ? t1 : null;
+          }
         }
       },
       onEnd: function (cancelled, moved) {
@@ -298,7 +336,7 @@
       move: function (dx, dy, p) {
         var b = app.lay.boxes[fromId];
         if (!b) return;
-        var x1 = L.rightEdge(b) + 11;
+        var x1 = TL.render.handleX(b);
         app.ghost = { x1: x1, y1: b.cy, x2: p.x, y2: p.y };
         app.linkFrom = fromId;
       },
@@ -348,53 +386,169 @@
   // ---- row headers ------------------------------------------------------------------------------
   function onHeaderDown(e) {
     if (app.presenting) return;
+    if (e.button !== 0) return;
+    var gh = e.target.closest('.gh');
+    if (gh) { onGroupHeaderDown(e, gh.getAttribute('data-group')); return; }
     var rh = e.target.closest('.rh');
-    if (!rh || e.button !== 0) return;
+    if (!rh) return;
     var id = rh.getAttribute('data-row');
     var act = e.target.closest('button[data-act]');
     if (act || e.target.closest('.rh-chip') || e.target.closest('.rh-input')) return;
     var dbl = isDouble(e, { id: 'row:' + id });
     if (dbl) { e.preventDefault(); app.startRename(id); return; }
+    // Ctrl+click toggles a row in the selection, Shift+click selects the range from the last row
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); app.select([id], true); app.rowAnchor = id; return; }
+    if (e.shiftKey && app.rowAnchor && app.kindOf(app.rowAnchor) === 'row') {
+      e.preventDefault();
+      var vis = app.lay.rows.map(function (r) { return r.row.id; });
+      var i = vis.indexOf(app.rowAnchor), j = vis.indexOf(id);
+      if (i >= 0 && j >= 0) { app.select(vis.slice(Math.min(i, j), Math.max(i, j) + 1)); return; }
+    }
+    app.rowAnchor = id;
     if (!app.sel.has(id) || app.sel.size !== 1) app.select([id]);
     startRowDrag(e, id);
   }
 
-  /** Drag a row header up/down to reorder rows; a line shows where it will be inserted. */
+  function onGroupHeaderDown(e, gid) {
+    if (e.target.closest('.rh-input')) return;
+    if (e.target.closest('button[data-act="toggle"]')) {
+      e.preventDefault();
+      app.toggleGroup(gid, e.altKey);   // Alt+click: all groups follow
+      return;
+    }
+    var dbl = isDouble(e, { id: 'group:' + gid });
+    if (dbl) { e.preventDefault(); app.startRename(gid); return; }
+    if (!app.sel.has(gid) || app.sel.size !== 1) app.select([gid]);
+    startGroupDrag(e, gid);
+  }
+
+  /** Drop line shown while dragging a row or group header. indent: the row would join a group. */
   var dropLine = null;
+  function showDrop(y, hide, indent) {
+    if (!dropLine) {
+      dropLine = document.createElement('div');
+      dropLine.className = 'row-drop';
+      els.timeline.appendChild(dropLine);
+      els.headers.classList.add('dragging');
+    }
+    var top = els.headers.getBoundingClientRect().top - els.timeline.getBoundingClientRect().top + y;
+    var sr = els.scroller.getBoundingClientRect(), tr = els.timeline.getBoundingClientRect();
+    top = Math.max(sr.top - tr.top, Math.min(sr.bottom - tr.top - 2, top - 1));
+    dropLine.style.top = top + 'px';
+    dropLine.style.left = indent ? (L.GROUP_INDENT + 8) + 'px' : '0';
+    dropLine.hidden = hide;
+  }
+  function endDrop() {
+    if (dropLine) { dropLine.remove(); dropLine = null; }
+    els.headers.classList.remove('dragging');
+  }
+
+  /**
+   * Where a row dropped at body y goes (pure apart from the layout): { y (line), before (row id it
+   * is inserted before, null = at the end), groupId (null = ungrouped) }. Over an expanded group
+   * (its band's lower half, its rows) the row joins the group; between blocks it is ungrouped.
+   */
+  function rowDropTarget(lay, y, dragId) {
+    var slots = lay.slots, firstRow = function (s) { return s.kind === 'row' ? s.row.id : s.rows[0].id; };
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i];
+      if (y >= s.y + s.h) continue;
+      var upper = y < s.y + s.h / 2;
+      if (s.kind === 'band') {
+        if (upper) return { y: s.y, before: firstRow(s), groupId: null };
+        return { y: s.y + s.h, before: s.rows[0].id, groupId: s.group.id };
+      }
+      if (s.kind === 'summary') {
+        if (upper) return { y: s.y, before: firstRow(s), groupId: null };
+        var nx = slots[i + 1];
+        return { y: s.y + s.h, before: nx ? firstRow(nx) : null, groupId: null };
+      }
+      if (upper) return { y: s.y, before: s.row.id, groupId: s.group ? s.group.id : null };
+      var next = slots[i + 1];
+      // lower half of a group's last row: stays at the end of the group
+      if (s.group && (!next || next.kind !== 'row' || next.group !== s.group)) {
+        return { y: s.y + s.h, before: next ? firstRow(next) : null, groupId: s.group.id };
+      }
+      return { y: s.y + s.h, before: next ? firstRow(next) : null, groupId: next && next.kind === 'row' && next.group ? next.group.id : (s.group ? s.group.id : null) };
+    }
+    return { y: lay.height, before: null, groupId: null };
+  }
+
+  /** Apply a row drop to the document (inside store.change). Returns false when nothing changes. */
+  function applyRowDrop(d, id, t) {
+    var rows = d.rows.slice(), i = rows.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return false;
+    var row = rows.splice(i, 1)[0];
+    var before = t.before === id ? (d.rows[i + 1] ? d.rows[i + 1].id : null) : t.before;
+    var j = before == null ? rows.length : rows.findIndex(function (r) { return r.id === before; });
+    if (j < 0) j = rows.length;
+    rows.splice(j, 0, row);
+    row.groupId = t.groupId || null;
+    d.rows = rows;
+    TL.model.normalizeOrder(d);
+    return true;
+  }
+
+  /** Drag a row header up/down to reorder rows, also into and out of groups. */
   function startRowDrag(e, id) {
-    var from = app.store.doc.rows.findIndex(function (r) { return r.id === id; });
-    var to = from;
+    var t = null;
+    var row0 = M.find(app.store.doc, id).item, order0 = app.store.doc.rows.map(function (r) { return r.id; }).join(),
+      group0 = row0.groupId || null;
     startDrag(e, els.headers, {
       gesture: false, autoScroll: 'y',
       move: function (dx, dy, p) {
-        var rows = app.lay.rows, slot = rows.length;
-        for (var i = 0; i < rows.length; i++) { if (p.y < rows[i].y + rows[i].h / 2) { slot = i; break; } }
-        to = slot > from ? slot - 1 : slot;   // index after removal
-        if (!dropLine) {
-          dropLine = document.createElement('div');
-          dropLine.className = 'row-drop';
-          els.timeline.appendChild(dropLine);
-          els.headers.classList.add('dragging');
-        }
-        var y = slot < rows.length ? rows[slot].y : app.lay.height;
-        var top = els.headers.getBoundingClientRect().top - els.timeline.getBoundingClientRect().top + y;
-        var sr = els.scroller.getBoundingClientRect(), tr = els.timeline.getBoundingClientRect();
-        top = Math.max(sr.top - tr.top, Math.min(sr.bottom - tr.top - 2, top - 1));
-        dropLine.style.top = top + 'px';
-        dropLine.hidden = to === from;
+        t = rowDropTarget(app.lay, p.y, id);
+        // no-op drops (right above or below itself, same group) show no line
+        var self = app.lay.rowById[id];
+        var same = self && (t.groupId || null) === group0 && (t.before === id || (self.slot + 1 < app.lay.slots.length &&
+          app.lay.slots[self.slot + 1].kind === 'row' && t.before === app.lay.slots[self.slot + 1].row.id) ||
+          (t.before == null && app.store.doc.rows[app.store.doc.rows.length - 1].id === id));
+        showDrop(t.y, same, !!t.groupId);
       },
       onEnd: function (cancelled, moved) {
-        if (dropLine) { dropLine.remove(); dropLine = null; }
-        els.headers.classList.remove('dragging');
-        if (cancelled || !moved || to === from) return;
-        app.store.change('Move row', function (d) { M.moveRow(d, id, to - from); });
+        endDrop();
+        if (cancelled || !moved || !t) return;
+        var trial = JSON.parse(JSON.stringify({ rows: app.store.doc.rows, groups: app.store.doc.groups }));
+        applyRowDrop(trial, id, t);
+        var r1 = trial.rows.filter(function (r) { return r.id === id; })[0];
+        if (trial.rows.map(function (r) { return r.id; }).join() === order0 && (r1.groupId || null) === group0) return;
+        var label = (r1.groupId || null) !== group0 ? (r1.groupId ? 'Move into group' : 'Move out of group') : 'Move row';
+        app.store.change(label, function (d) { applyRowDrop(d, id, t); });
+      }
+    });
+  }
+
+  /** Drag a group header to move the whole group between the other blocks. */
+  function startGroupDrag(e, gid) {
+    var to = null, from = -1;
+    startDrag(e, els.headers, {
+      gesture: false, autoScroll: 'y',
+      move: function (dx, dy, p) {
+        // display blocks with their vertical extent
+        var blocks = [], cur = null;
+        app.lay.slots.forEach(function (s) {
+          var g = s.group;
+          if (g && cur && cur.g === g) { cur.h = s.y + s.h - cur.y; return; }
+          cur = { g: g || null, y: s.y, h: s.h };
+          blocks.push(cur);
+        });
+        from = blocks.findIndex(function (b) { return b.g && b.g.id === gid; });
+        var slot = blocks.length;
+        for (var i = 0; i < blocks.length; i++) { if (p.y < blocks[i].y + blocks[i].h / 2) { slot = i; break; } }
+        to = slot > from ? slot - 1 : slot;
+        showDrop(slot < blocks.length ? blocks[slot].y : app.lay.height, to === from, false);
+      },
+      onEnd: function (cancelled, moved) {
+        endDrop();
+        if (cancelled || !moved || to == null || to === from || from < 0) return;
+        app.store.change('Move group', function (d) { M.moveGroup(d, gid, to - from); });
       }
     });
   }
   function onHeaderClick(e) {
     if (app.presenting) return;
     var act = e.target.closest('button[data-act]');
-    if (!act) return;
+    if (!act || act.getAttribute('data-act') === 'toggle') return;
     var id = act.closest('.rh').getAttribute('data-row');
     var a = act.getAttribute('data-act');
     if (a === 'up' || a === 'down') app.store.change('Move row', function (d) { M.moveRow(d, id, a === 'up' ? -1 : 1); });
@@ -424,6 +578,8 @@
     if (ctrl && k === 's') { e.preventDefault(); if (document.activeElement && isField(document.activeElement)) document.activeElement.blur(); e.shiftKey ? cmd.saveAs() : cmd.save(); return; }
     if (ctrl && k === 'o') { e.preventDefault(); cmd.open(); return; }
     if (ctrl && k === 'p') { e.preventDefault(); cmd.print(); return; }
+    // Ctrl+F: the app's search instead of the browser's find bar (also from text fields)
+    if (ctrl && k === 'f' && !e.shiftKey && !e.altKey) { e.preventDefault(); cmd.find(); return; }
     if (ctrl && k === 'd' && isField(e.target)) { e.preventDefault(); return; }  // not Edge's "add favourite"
     if (isField(e.target)) return;
     if (ctrl && k === 'z') { e.preventDefault(); e.shiftKey ? cmd.redo() : cmd.undo(); return; }
@@ -431,7 +587,9 @@
     if (ctrl && k === 'd') { e.preventDefault(); cmd.duplicateSel(); return; }
     if (ctrl && k === 'a') {
       e.preventDefault();
-      app.select(app.store.doc.events.map(function (x) { return x.id; }));
+      // all events that are shown (hidden ones stay out when the filter hides them)
+      var fl = TL.filter.current();
+      app.select(app.store.doc.events.filter(function (x) { return !fl || !fl.hide || fl.match(x); }).map(function (x) { return x.id; }));
       return;
     }
     if (ctrl || e.altKey) return;
@@ -439,6 +597,11 @@
     if (e.key === 'Escape') {
       if (app.tool || app.linkFrom) app.cancelTool(); else if (app.sel.size) app.select([]);
       return;
+    }
+    if (k === 't') { cmd.toggleTable(); return; }
+    if (app.mode === 'table') {
+      if (k === 'i') cmd.toggleInspector();
+      return;   // the timeline's navigation keys do not apply to the table
     }
     if (k === 'l') { cmd.toggleLinkTool(); return; }
     if (k === 'f') { cmd.fit(); return; }
@@ -472,5 +635,5 @@
     els.body.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); });
   }
 
-  TL.interact = { init: init, isDragging: function () { return !!drag; } };
+  TL.interact = { init: init, isDragging: function () { return !!drag; }, rowDropTarget: rowDropTarget, applyRowDrop: applyRowDrop };
 })();

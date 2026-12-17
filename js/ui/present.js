@@ -45,6 +45,7 @@
     TL.views.stop();
     TL.views.close();
     if (TL.settings) TL.settings.close();
+    if (TL.filter) TL.filter.close();
     TL.ui.closeMenu();
     TL.ui.hideTip();
     app.cancelTool();

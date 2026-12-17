@@ -190,6 +190,7 @@
   function toggle(anchorEl) { if (pop) close(); else open(anchorEl); }
   function open(anchorEl) {
     if (TL.ui.closeMenu) TL.ui.closeMenu();
+    if (TL.filter) TL.filter.close();
     anchor = anchorEl || TL.toolbar.buttons.views;
     if (pop) { place(); return; }
     pop = TL.ui.el('div', 'views-pop');

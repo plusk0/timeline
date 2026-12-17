@@ -144,15 +144,172 @@
   /* Typing a start after the end (or an end before the start) moves the item and keeps its
    * duration, instead of silently swapping start and end. Otherwise only that edge changes. */
   function editStart(it, t) {
-    if (it.end != null && t > it.end) return { start: t, end: t + (it.end - it.start) };
-    return { start: t };
+    if (it.end != null && t > it.end) return keepBounds(it, { start: t, end: t + (it.end - it.start) });
+    return keepBounds(it, { start: t });
   }
   function editEnd(it, t) {
-    if (t == null || t >= it.start) return { end: t };
-    if (it.end == null) return { start: t, end: it.start };   // milestone: range from t to the moment
-    return { start: t - (it.end - it.start), end: t };
+    if (t == null || t >= it.start) return keepBounds(it, { end: t });
+    if (it.end == null) return keepBounds(it, { start: t, end: it.start });   // milestone: range from t to the moment
+    return keepBounds(it, { start: t - (it.end - it.start), end: t });
+  }
+  /* Uncertainty bounds keep their distance from the edge they belong to (earliest start from the
+   * start, latest end from the end, or from the moment), as when an edge is dragged; otherwise a
+   * typed time past a bound would silently drop it. Spans have no bounds. */
+  function keepBounds(it, patch) {
+    var s = 'start' in patch ? patch.start : it.start, e = 'end' in patch ? patch.end : it.end;
+    if (it.startMin != null) patch.startMin = it.startMin + (s - it.start);
+    if (it.endMax != null) patch.endMax = it.endMax + ((e == null ? s : e) - (it.end == null ? it.start : it.end));
+    return patch;
   }
   function live(id) { var f = M.find(app().store.doc, id); return f ? f.item : null; }
+
+  // ---- tags ----------------------------------------------------------------------------------
+  /**
+   * Tag chips with an input: Enter or comma adds (autocomplete from the document's tags, ↑/↓ to
+   * pick a suggestion), Backspace in the empty input removes the last chip, × removes a chip.
+   * ids: the events edited (several = multi-selection: a chip on only some of them is shown
+   * lighter; adding or removing applies to all of them).
+   */
+  function tagEditor(ids) {
+    var box = el('div', 'tag-edit');
+    var chips = el('span', 'tag-chips');
+    var inp = el('input', 'tag-input');
+    inp.type = 'text';
+    inp.spellcheck = false;
+    inp.setAttribute('aria-label', 'Add tag');
+    inp.setAttribute('autocomplete', 'off');
+    var list = el('div', 'tag-sugg');
+    list.setAttribute('role', 'listbox');
+    list.hidden = true;
+    box.appendChild(chips); box.appendChild(inp); box.appendChild(list);
+    var evs = function () { return ids.map(live).filter(Boolean); };
+    var lower = function (t) { return t.toLowerCase(); };
+    function tagsNow() {
+      var n = {}, order = [];
+      evs().forEach(function (e) { (e.tags || []).forEach(function (t) { if (!n[lower(t)]) { n[lower(t)] = { tag: t, k: 0 }; order.push(lower(t)); } n[lower(t)].k++; }); });
+      return order.map(function (k) { return n[k]; });
+    }
+    function setTags(label, fn) {
+      app().store.change(label, function (d) {
+        ids.forEach(function (id) { var e = M.find(d, id); if (e) M.update(d, id, { tags: fn(e.item.tags || []) }); });
+      });
+    }
+    function add(t) {
+      t = M.normalizeTags([t])[0];
+      if (!t) return;
+      // reuse the spelling of an existing tag ("cuba" -> "Cuba")
+      var known = M.allTags(app().store.doc).filter(function (x) { return lower(x) === lower(t); })[0];
+      if (known) t = known;
+      var all = evs().every(function (e) { return (e.tags || []).some(function (x) { return lower(x) === lower(t); }); });
+      if (!all) setTags(ids.length > 1 ? 'Add tag' : 'Add tag', function (tags) { return tags.concat([t]); });
+    }
+    function removeTag(t) {
+      setTags('Remove tag', function (tags) { return tags.filter(function (x) { return lower(x) !== lower(t); }); });
+    }
+    var n = ids.length;
+    refresh(function () {
+      chips.innerHTML = tagsNow().map(function (x) {
+        var part = x.k < n;
+        return '<span class="tag' + (part ? ' part' : '') + '"' + (part ? ' data-tip="On ' + x.k + ' of ' + n + ' events"' : '') + '>' + esc(x.tag) +
+          '<button type="button" data-tag="' + esc(x.tag) + '" data-tip="Remove tag" aria-label="Remove tag ' + esc(x.tag) + '">' + I('close', 11) + '</button></span>';
+      }).join('');
+      inp.placeholder = chips.children.length ? '' : (n > 1 ? 'Add a tag to all' : 'Add tag');
+    });
+    chips.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-tag]');
+      if (b) { removeTag(b.getAttribute('data-tag')); inp.focus(); }
+    });
+    box.addEventListener('pointerdown', function (e) { if (e.target === box || e.target === chips) { e.preventDefault(); inp.focus(); } });
+    var sugg = [], hi = -1;
+    function suggest() {
+      var q = lower(inp.value.trim()), have = {};
+      tagsNow().forEach(function (x) { if (x.k === n) have[lower(x.tag)] = true; });
+      sugg = M.allTags(app().store.doc).filter(function (t) { return !have[lower(t)] && (!q || lower(t).indexOf(q) >= 0); })
+        .sort(function (a, b) { return (lower(b).indexOf(q) === 0) - (lower(a).indexOf(q) === 0); }).slice(0, 8);
+      if (hi >= sugg.length) hi = sugg.length - 1;
+      list.innerHTML = sugg.map(function (t, i) { return '<div role="option" class="' + (i === hi ? 'on' : '') + '" data-i="' + i + '">' + esc(t) + '</div>'; }).join('');
+      list.hidden = !sugg.length || document.activeElement !== inp;
+    }
+    list.addEventListener('pointerdown', function (e) {
+      var o = e.target.closest('[data-i]');
+      if (!o) return;
+      e.preventDefault();
+      add(sugg[+o.getAttribute('data-i')]); inp.value = ''; hi = -1; suggest();
+    });
+    inp.addEventListener('focus', function () { hi = -1; suggest(); });
+    inp.addEventListener('blur', function () {
+      list.hidden = true;
+      if (inp.value.trim()) { add(inp.value); inp.value = ''; }
+    });
+    inp.addEventListener('input', function () {
+      if (/[,;]/.test(inp.value)) {
+        inp.value.split(/[,;]/).slice(0, -1).forEach(add);
+        inp.value = inp.value.split(/[,;]/).pop();
+      }
+      hi = -1; suggest();
+    });
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        var t = hi >= 0 ? sugg[hi] : inp.value;
+        if (t && t.trim()) { add(t); inp.value = ''; hi = -1; suggest(); }
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!sugg.length) return;
+        e.preventDefault();
+        hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + sugg.length + 1) % (sugg.length + 1);
+        if (hi === sugg.length) hi = -1;
+        suggest();
+      } else if (e.key === 'Backspace' && !inp.value) {
+        var cur = tagsNow();
+        if (cur.length) { e.preventDefault(); removeTag(cur[cur.length - 1].tag); }
+      } else if (e.key === 'Escape') {
+        if (inp.value || !list.hidden) { e.preventDefault(); e.stopPropagation(); inp.value = ''; list.hidden = true; }
+        else { inp.blur(); e.stopPropagation(); }
+      }
+    });
+    return box;
+  }
+
+  // ---- uncertainty ---------------------------------------------------------------------------
+  var uncOpen = false;   // the section stays open for the session once opened
+  /** Collapsible "earliest start / latest end" section of an event. */
+  function uncertaintyFields(id, ev) {
+    var wrap = el('div', 'unc');
+    var tog = el('button', 'unc-toggle', '<span class="unc-pm">±</span><span class="unc-lbl">Uncertainty</span><span class="unc-sum"></span>' + I('down', 13));
+    tog.type = 'button';
+    tog.setAttribute('data-tip', 'Earliest possible start and latest possible end');
+    var body = el('div', 'field-pair unc-body');
+    var has = function () { var e = ev(); return e.startMin != null || e.endMax != null; };
+    var isM = function () { return ev().end == null; };
+    var minF = field('Earliest start', timeInput(function () { return ev().startMin; }, function (t) {
+      var e = ev();
+      if (t != null && !(t < e.start)) { minI.classList.add('invalid'); TL.ui.toast('The earliest start must lie before the start'); return; }
+      commit(t == null ? 'Clear earliest start' : 'Earliest start', id, { startMin: t });
+    }, true));
+    var minI = minF.querySelector('input');
+    minI.placeholder = '—';
+    var maxF = field('Latest end', timeInput(function () { return ev().endMax; }, function (t) {
+      var e = ev(), last = e.end == null ? e.start : e.end;
+      if (t != null && !(t > last)) { maxI.classList.add('invalid'); TL.ui.toast(isM() ? 'The latest time must lie after the milestone' : 'The latest end must lie after the end'); return; }
+      commit(t == null ? 'Clear latest end' : 'Latest end', id, { endMax: t });
+    }, true));
+    var maxI = maxF.querySelector('input');
+    maxI.placeholder = '—';
+    body.appendChild(minF); body.appendChild(maxF);
+    wrap.appendChild(tog); wrap.appendChild(body);
+    var open = uncOpen || has();
+    function sync() {
+      wrap.classList.toggle('open', open);
+      body.hidden = !open;
+      tog.setAttribute('aria-expanded', open ? 'true' : 'false');
+      minF.querySelector('label').textContent = isM() ? 'Earliest' : 'Earliest start';
+      maxF.querySelector('label').textContent = isM() ? 'Latest' : 'Latest end';
+      tog.querySelector('.unc-sum').textContent = !open && has() ? TL.table.uncText(ev()) : '';
+    }
+    refresh(sync);
+    tog.onclick = function () { open = !open; uncOpen = open; sync(); if (open) minI.focus(); };
+    return wrap;
+  }
 
   // ---- per kind ------------------------------------------------------------------------------
   function buildEvent(id) {
@@ -173,9 +330,9 @@
     bDur.onclick = function () {
       if (!isMoment()) return;
       var s = ev().start;
-      commit('Make duration', id, { end: s + TL.app.defaultDuration(s) });
+      commit('Make duration', id, keepBounds(ev(), { end: s + TL.app.defaultDuration(s) }));
     };
-    bMom.onclick = function () { if (!isMoment()) commit('Make milestone', id, { end: null }); };
+    bMom.onclick = function () { if (!isMoment()) commit('Make milestone', id, keepBounds(ev(), { end: null })); };
     seg.appendChild(bDur); seg.appendChild(bMom);
     refresh(function () { bDur.classList.toggle('on', !isMoment()); bMom.classList.toggle('on', isMoment()); });
     frag.appendChild(field(null, seg));
@@ -191,10 +348,12 @@
     refresh(function () { var e = ev(); dur.textContent = e.end == null ? '—' : (e.end === e.start ? '0' : T.formatDuration(e.end - e.start)); });
     var durF = field('Duration', dur);
     frag.appendChild(durF);
+    frag.appendChild(uncertaintyFields(id, ev));
 
     frag.appendChild(field('Row', rowSelect(function () { return ev().rowId; }, function (v) { commit('Move to row', id, { rowId: v }); })));
     var fb = function () { var r = live(ev().rowId); return r ? r.color : '#888888'; };
     frag.appendChild(field('Colour', colourField(function () { return ev().color; }, function (c) { commit('Colour', id, { color: c }); }, { fallback: fb })));
+    frag.appendChild(tagField([id]));
     frag.appendChild(field('Notes', textInput(function () { return ev().notes || ''; }, function (v) { commit('Edit notes', id, { notes: v }); }, { multiline: true, spell: true })));
     frag.appendChild(actions([
       { icon: 'duplicate', label: 'Duplicate', tip: 'Duplicate', key: 'Ctrl+D', onClick: TL.app.cmd.duplicateSel },
@@ -215,6 +374,7 @@
       function (v) { commitMany('Move to row', ids, { rowId: v }); })));
     frag.appendChild(field('Colour', colourField(function () { var v = common('color'); return v === undefined ? '' : v; },
       function (c) { commitMany('Colour', ids, { color: c }); }, { fallback: function () { return '#888888'; } })));
+    frag.appendChild(tagField(ids));
     frag.appendChild(actions([
       { icon: 'duplicate', label: 'Duplicate', tip: 'Duplicate', key: 'Ctrl+D', onClick: TL.app.cmd.duplicateSel },
       'grow', deleteBtn()
@@ -228,16 +388,17 @@
     frag.appendChild(head('addRow', 'Row'));
     frag.appendChild(field('Name', textInput(function () { return row().name || ''; }, function (v) { if (v.trim()) commit('Rename row', id, { name: v.trim() }); }, { spell: true })));
     frag.appendChild(field('Colour', colourField(function () { return row().color; }, function (c) { if (c) commit('Row colour', id, { color: c }); })));
+    frag.appendChild(field('Group', groupSelect([id])));
     var cnt = el('div', 'readout');
     refresh(function () {
       var n = app().store.doc.events.filter(function (e) { return e.rowId === id; }).length;
       cnt.textContent = n + (n === 1 ? ' event' : ' events');
     });
     frag.appendChild(field('Contents', cnt));
-    var doc = app().store.doc, idx = doc.rows.findIndex(function (r) { return r.id === id; });
+    var mv = rowMoves(id);
     frag.appendChild(actions([
-      { icon: 'up', tip: 'Move row up', disabled: idx <= 0, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, -1); }); } },
-      { icon: 'down', tip: 'Move row down', disabled: idx >= doc.rows.length - 1, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, 1); }); } },
+      { icon: 'up', tip: 'Move row up', disabled: !mv.up, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, -1); }); } },
+      { icon: 'down', tip: 'Move row down', disabled: !mv.down, onClick: function () { app().store.change('Move row', function (d) { M.moveRow(d, id, 1); }); } },
       'grow', deleteBtn()
     ]));
     return frag;
@@ -313,6 +474,114 @@
     return frag;
   }
 
+  function tagField(ids) {
+    var f = el('div', 'field');
+    f.appendChild(el('div', 'flabel', 'Tags'));
+    f.appendChild(tagEditor(ids));
+    return f;
+  }
+
+  /** Whether a row can move up / down (within its group, or among the display blocks). */
+  function rowMoves(id) {
+    var doc = app().store.doc, bl = M.blocks(doc), r = live(id);
+    if (!r) return { up: false, down: false };
+    if (r.groupId) {
+      var mem = doc.rows.filter(function (x) { return x.groupId === r.groupId; }), k = mem.indexOf(r);
+      return { up: k > 0, down: k < mem.length - 1 };
+    }
+    var i = bl.findIndex(function (b) { return !b.group && b.rows[0] === r; });
+    return { up: i > 0, down: i < bl.length - 1 };
+  }
+
+  /** Group membership of rows: None / existing groups / New group… */
+  function groupSelect(rowIds) {
+    var s = el('select');
+    refresh(function () {
+      var doc = app().store.doc;
+      var gs = rowIds.map(function (id) { var r = live(id); return r ? r.groupId || '' : ''; });
+      var same = gs.every(function (g) { return g === gs[0]; });
+      s.innerHTML = (same ? '' : '<option value="__mixed" selected>—</option>') + '<option value="">None</option>' +
+        doc.groups.map(function (g) { return '<option value="' + g.id + '">' + esc(g.name) + '</option>'; }).join('') +
+        '<option value="__new">New group…</option>';
+      s.value = same ? gs[0] : '__mixed';
+    });
+    s.addEventListener('change', function () {
+      var v = s.value;
+      if (v === '__mixed') return;
+      if (v === '__new') { TL.app.cmd.groupRows(rowIds); return; }
+      app().store.change(v ? 'Move to group' : 'Remove from group', function (d) {
+        rowIds.forEach(function (id) { M.setRowGroup(d, id, v || null); });
+      });
+    });
+    return s;
+  }
+
+  function buildGroup(id) {
+    var g = function () { return live(id) || {}; };
+    var members = function () { return app().store.doc.rows.filter(function (r) { return r.groupId === id; }); };
+    var frag = document.createDocumentFragment();
+    frag.appendChild(head('group', 'Row group'));
+    frag.appendChild(field('Name', textInput(function () { return g().name || ''; }, function (v) { if (v.trim()) commit('Rename group', id, { name: v.trim() }); }, { spell: true })));
+    frag.appendChild(field('Colour', colourField(function () { return g().color; }, function (c) { if (c) commit('Group colour', id, { color: c }); })));
+    var seg = el('div', 'seg');
+    var bOpen = el('button', null, I('down', 15) + 'Expanded'), bShut = el('button', null, I('next', 15) + 'Collapsed');
+    bOpen.type = bShut.type = 'button';
+    bOpen.setAttribute('data-tip', 'Show every row of the group');
+    bShut.setAttribute('data-tip', 'Show the group as one compact row');
+    bShut.setAttribute('data-key', 'or click the chevron');
+    bOpen.onclick = function () { if (g().collapsed) TL.app.toggleGroup(id); };
+    bShut.onclick = function () { if (!g().collapsed) TL.app.toggleGroup(id); };
+    seg.appendChild(bOpen); seg.appendChild(bShut);
+    refresh(function () { bOpen.classList.toggle('on', !g().collapsed); bShut.classList.toggle('on', !!g().collapsed); });
+    frag.appendChild(field('Display', seg));
+    var cnt = el('div', 'readout');
+    refresh(function () {
+      var rows = members(), ids = {};
+      rows.forEach(function (r) { ids[r.id] = true; });
+      var n = app().store.doc.events.filter(function (e) { return ids[e.rowId]; }).length;
+      cnt.textContent = rows.length + (rows.length === 1 ? ' row, ' : ' rows, ') + n + (n === 1 ? ' event' : ' events');
+    });
+    frag.appendChild(field('Contents', cnt));
+    var bl = M.blocks(app().store.doc), bi = bl.findIndex(function (b) { return b.group && b.group.id === id; });
+    frag.appendChild(actions([
+      { icon: 'up', tip: 'Move group up', disabled: bi <= 0, onClick: function () { app().store.change('Move group', function (d) { M.moveGroup(d, id, -1); }); } },
+      { icon: 'down', tip: 'Move group down', disabled: bi >= bl.length - 1, onClick: function () { app().store.change('Move group', function (d) { M.moveGroup(d, id, 1); }); } },
+      { icon: 'ungroup', label: 'Ungroup', tip: 'Dissolve the group, keep its rows', onClick: function () {
+        app().store.change('Ungroup', function (d) { M.ungroup(d, id); });
+      } },
+      'grow',
+      { icon: 'trash', danger: true, tip: 'Delete the group and its rows', onClick: function () {
+        var rows = members(), ids = rows.map(function (r) { return r.id; }), set = {};
+        ids.forEach(function (x) { set[x] = true; });
+        var n = app().store.doc.events.filter(function (e) { return set[e.rowId]; }).length;
+        TL.ui.confirm('Delete “' + g().name + '” and its rows?', rows.length + (rows.length === 1 ? ' row' : ' rows') + ' and ' + n + (n === 1 ? ' event' : ' events') + ' will be deleted. Ungroup keeps the rows.', 'Delete', true)
+          .then(function (ok) {
+            if (!ok) return;
+            app().store.change('Delete group', function (d) { M.remove(d, ids.concat([id])); });
+            app().select([]);
+            TL.ui.toast('Group deleted', { actions: [{ label: 'Undo', onClick: TL.app.cmd.undo }], timeout: 5000 });
+          });
+      } }
+    ]));
+    return frag;
+  }
+
+  function buildMultiRows(ids) {
+    var frag = document.createDocumentFragment();
+    frag.appendChild(el('div', 'insp-count', ids.length + ' rows selected'));
+    frag.appendChild(field('Group', groupSelect(ids)));
+    var gids = ids.map(function (id) { var r = live(id); return r && r.groupId; });
+    var inOne = gids[0] && gids.every(function (g) { return g === gids[0]; });
+    frag.appendChild(actions([
+      { icon: 'group', label: 'Group rows', tip: 'Put the selected rows into a new group', onClick: function () { TL.app.cmd.groupRows(ids); } },
+      inOne ? { icon: 'ungroup', tip: 'Remove from the group', onClick: function () {
+        app().store.change('Remove from group', function (d) { ids.forEach(function (id) { M.setRowGroup(d, id, null); }); });
+      } } : 'grow',
+      'grow', deleteBtn()
+    ].filter(function (x, i, a) { return !(x === 'grow' && a[i - 1] === 'grow'); })));
+    return frag;
+  }
+
   // ---- update ------------------------------------------------------------------------------
   function update(force) {
     M = TL.model; T = TL.time; esc = TL.render.esc; I = TL.icons.get;
@@ -330,9 +599,10 @@
     var kinds = sel.map(function (f) { return f.kind; });
     var content;
     if (sel.length > 1 && kinds.every(function (x) { return x === 'event'; })) content = buildMulti(sel.map(function (f) { return f.item.id; }));
+    else if (sel.length > 1 && kinds.every(function (x) { return x === 'row'; })) content = buildMultiRows(sel.map(function (f) { return f.item.id; }));
     else {
       var f = sel[0];
-      content = ({ event: buildEvent, row: buildRow, phase: buildPhase, span: buildSpan, link: buildLink })[f.kind](f.item.id);
+      content = ({ event: buildEvent, row: buildRow, group: buildGroup, phase: buildPhase, span: buildSpan, link: buildLink })[f.kind](f.item.id);
     }
     root.appendChild(content);
   }
@@ -343,5 +613,5 @@
     if (inp) { inp.focus(); inp.select(); }
   }
 
-  TL.inspector = { update: update, focusFirst: focusFirst };
+  TL.inspector = { update: update, focusFirst: focusFirst, editStart: editStart, editEnd: editEnd };
 })();

@@ -32,7 +32,7 @@
   function str(v, fallback) { return v == null ? (fallback || "") : String(v); }
 
   function createDocument() {
-    var doc = { version: VERSION, title: "Untitled timeline", rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
+    var doc = { version: VERSION, title: "Untitled timeline", rows: [], groups: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
     addRow(doc, { name: "Row 1" });
     return doc;
   }
@@ -76,7 +76,8 @@
     var row = {
       id: props.id || newId("r"),
       name: str(props.name, "Row " + (doc.rows.length + 1)),
-      color: color(props.color) || nextColor(doc.rows)
+      color: color(props.color) || nextColor(doc.rows),
+      groupId: props.groupId == null ? null : String(props.groupId)
     };
     doc.rows.push(row);
     return row;
@@ -84,6 +85,118 @@
 
   function normalizeRange(o) {
     if (o.end != null && o.end < o.start) { var t = o.start; o.start = o.end; o.end = t; }
+  }
+
+  /** Tags: array or "a, b; c" string -> trimmed, de-duplicated (case-insensitive) array. */
+  function normalizeTags(v) {
+    var list = Array.isArray(v) ? v : (v == null ? [] : String(v).split(/[,;|]/));
+    var seen = {}, out = [];
+    list.forEach(function (t) {
+      t = String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!t || seen[t.toLowerCase()]) return;
+      seen[t.toLowerCase()] = true;
+      out.push(t);
+    });
+    return out;
+  }
+
+  /** Range order plus uncertainty bounds: startMin must lie before start, endMax after the end
+   *  (after start for milestones); otherwise the bound is dropped. */
+  function normalizeEvent(ev) {
+    normalizeRange(ev);
+    if (ev.startMin != null && !(isFinite(ev.startMin) && ev.startMin < ev.start)) ev.startMin = null;
+    var last = ev.end == null ? ev.start : ev.end;
+    if (ev.endMax != null && !(isFinite(ev.endMax) && ev.endMax > last)) ev.endMax = null;
+    ev.tags = normalizeTags(ev.tags);
+  }
+
+  /** Shift an event in time including its uncertainty bounds. */
+  function moveEvent(ev, delta) {
+    ev.start += delta;
+    if (ev.end != null) ev.end += delta;
+    if (ev.startMin != null) ev.startMin += delta;
+    if (ev.endMax != null) ev.endMax += delta;
+  }
+
+  /** All tags used in the document, sorted case-insensitively. */
+  function allTags(doc) {
+    var seen = {}, out = [];
+    doc.events.forEach(function (e) {
+      (e.tags || []).forEach(function (t) { if (!seen[t.toLowerCase()]) { seen[t.toLowerCase()] = true; out.push(t); } });
+    });
+    return out.sort(function (a, b) { return a.toLowerCase().localeCompare(b.toLowerCase()); });
+  }
+
+  // ---- row groups (collapsible). Rows of a group are kept contiguous in doc.rows. ---------
+
+  /** New group containing rowIds (a group without rows is dropped by normalizeOrder). */
+  function addGroup(doc, props, rowIds) {
+    props = props || {};
+    var g = {
+      id: props.id || newId("g"),
+      name: str(props.name, "Group " + (doc.groups.length + 1)),
+      color: color(props.color) || "#5b6b7c",
+      collapsed: !!props.collapsed
+    };
+    doc.groups.push(g);
+    (rowIds || []).forEach(function (rid) {
+      var r = doc.rows.find(function (x) { return x.id === rid; });
+      if (r) r.groupId = g.id;
+    });
+    normalizeOrder(doc, g.id);
+    return g;
+  }
+
+  /** Put a row into a group (or null = no group). */
+  function setRowGroup(doc, rowId, groupId) {
+    var r = doc.rows.find(function (x) { return x.id === rowId; });
+    if (!r) return;
+    r.groupId = groupId || null;
+    normalizeOrder(doc, groupId);
+  }
+
+  /** Dissolve a group; its rows stay (ungrouped) where they are. */
+  function ungroup(doc, groupId) {
+    doc.rows.forEach(function (r) { if (r.groupId === groupId) r.groupId = null; });
+    doc.groups = doc.groups.filter(function (g) { return g.id !== groupId; });
+  }
+
+  /** Make every group's rows contiguous (at the position of the group's first row), drop
+   *  references to missing groups, and drop groups without rows. */
+  function normalizeOrder(doc) {
+    var gids = {};
+    doc.groups.forEach(function (g) { gids[g.id] = g; });
+    doc.rows.forEach(function (r) { if (r.groupId != null && !gids[r.groupId]) r.groupId = null; });
+    var out = [], emitted = {};
+    doc.rows.forEach(function (r) {
+      if (!r.groupId) { out.push(r); return; }
+      if (emitted[r.groupId]) return;
+      emitted[r.groupId] = true;
+      doc.rows.forEach(function (x) { if (x.groupId === r.groupId) out.push(x); });
+    });
+    doc.rows = out;
+    doc.groups = doc.groups.filter(function (g) { return emitted[g.id]; });
+  }
+
+  /** Display blocks in order: [{ group, rows }]; group is null for an ungrouped row (one row per block). */
+  function blocks(doc) {
+    var gmap = {}, out = [], cur = null;
+    doc.groups.forEach(function (g) { gmap[g.id] = g; });
+    doc.rows.forEach(function (r) {
+      var g = r.groupId ? gmap[r.groupId] : null;
+      if (g && cur && cur.group === g) { cur.rows.push(r); return; }
+      cur = { group: g || null, rows: [r] };
+      out.push(cur);
+    });
+    return out;
+  }
+
+  function moveGroup(doc, groupId, delta) {
+    var bl = blocks(doc);
+    var i = bl.findIndex(function (b) { return b.group && b.group.id === groupId; });
+    if (i < 0) return;
+    moveIn(bl, bl[i], delta, true);
+    doc.rows = [].concat.apply([], bl.map(function (b) { return b.rows; }));
   }
 
   function addEvent(doc, props) {
@@ -95,9 +208,12 @@
       start: props.start,
       end: props.end == null ? null : props.end,
       color: color(props.color),
-      notes: str(props.notes)
+      notes: str(props.notes),
+      tags: normalizeTags(props.tags),
+      startMin: props.startMin == null || props.startMin === "" ? null : +props.startMin,
+      endMax: props.endMax == null || props.endMax === "" ? null : +props.endMax
     };
-    normalizeRange(ev);
+    normalizeEvent(ev);
     doc.events.push(ev);
     return ev;
   }
@@ -142,7 +258,7 @@
     return ln;
   }
 
-  var LISTS = { row: "rows", event: "events", phase: "phases", span: "spans", link: "links", view: "views" };
+  var LISTS = { row: "rows", group: "groups", event: "events", phase: "phases", span: "spans", link: "links", view: "views" };
 
   function find(doc, id) {
     for (var kind in LISTS) {
@@ -159,7 +275,10 @@
     Object.keys(patch).forEach(function (k) { if (k !== "id") it[k] = patch[k]; });
     // events may have color null (= inherit row colour); everything else keeps its old colour on bad input
     if ("color" in patch) it.color = color(patch.color, f.kind === "event" ? null : oldColor);
-    if (f.kind === "event" || f.kind === "span") normalizeRange(it);
+    if (f.kind === "event") normalizeEvent(it);
+    if (f.kind === "span") normalizeRange(it);
+    if (f.kind === "row" && "groupId" in patch) normalizeOrder(doc);
+    if (f.kind === "group") it.collapsed = !!it.collapsed;
     if (f.kind === "span" && it.end == null) it.end = it.start;
     if (f.kind === "span") it.opacity = Math.max(0, Math.min(1, +it.opacity || 0));
     if (f.kind === "view") {
@@ -180,6 +299,7 @@
     Object.keys(LISTS).forEach(function (k) {
       doc[LISTS[k]] = doc[LISTS[k]].filter(function (it) { return !del[it.id]; });
     });
+    normalizeOrder(doc);   // removing a group ungroups its rows; empty groups disappear
   }
 
   /** Saved view ("jump point" / presentation slide): a time range plus vertical scroll offset. */
@@ -200,22 +320,31 @@
 
   function moveView(doc, viewId, delta) { moveIn(doc.views, viewId, delta); }
 
-  function moveIn(list, id, delta) {
-    var i = list.findIndex(function (r) { return r.id === id; });
+  function moveIn(list, id, delta, byRef) {
+    var i = list.findIndex(function (r) { return byRef ? r === id : r.id === id; });
     if (i < 0) return;
     var j = Math.max(0, Math.min(list.length - 1, i + delta));
     if (i === j) return;
     list.splice(j, 0, list.splice(i, 1)[0]);
   }
 
+  /** Reorder a row: within its group if it has one, otherwise among the display blocks. */
   function moveRow(doc, rowId, delta) {
-    var i = doc.rows.findIndex(function (r) { return r.id === rowId; });
-    if (i < 0) return;
-    var j = Math.max(0, Math.min(doc.rows.length - 1, i + delta));
-    if (i === j) return;
-    var r = doc.rows.splice(i, 1)[0];
-    doc.rows.splice(j, 0, r);
+    var r = doc.rows.find(function (x) { return x.id === rowId; });
+    if (!r) return;
+    if (r.groupId) {
+      var members = doc.rows.filter(function (x) { return x.groupId === r.groupId; });
+      moveIn(members, rowId, delta);
+      var k = 0;
+      doc.rows = doc.rows.map(function (x) { return x.groupId === r.groupId ? members[k++] : x; });
+      return;
+    }
+    var bl = blocks(doc);
+    var i = bl.findIndex(function (b) { return !b.group && b.rows[0] === r; });
+    moveIn(bl, bl[i], delta, true);
+    doc.rows = [].concat.apply([], bl.map(function (b) { return b.rows; }));
   }
+
 
   function duplicate(doc, ids) {
     var out = [], map = {};
@@ -240,7 +369,7 @@
   function extent(doc) {
     var lo = Infinity, hi = -Infinity;
     function take(t) { if (t != null && isFinite(t)) { if (t < lo) lo = t; if (t > hi) hi = t; } }
-    doc.events.forEach(function (e) { take(e.start); take(e.end); });
+    doc.events.forEach(function (e) { take(e.start); take(e.end); take(e.startMin); take(e.endMax); });
     doc.phases.forEach(function (p) { take(p.time); });
     doc.spans.forEach(function (s) { take(s.start); take(s.end); });
     return lo === Infinity ? null : { start: lo, end: hi };
@@ -254,9 +383,12 @@
   function toJSON(doc) {
     var out = {
       format: FORMAT_ID, version: VERSION, title: doc.title,
-      rows: doc.rows.map(function (r) { return { id: r.id, name: r.name, color: r.color }; }),
+      rows: doc.rows.map(function (r) { return { id: r.id, name: r.name, color: r.color, groupId: r.groupId || null }; }),
+      groups: (doc.groups || []).map(function (g) { return { id: g.id, name: g.name, color: g.color, collapsed: !!g.collapsed }; }),
       events: doc.events.map(function (e) {
-        return { id: e.id, rowId: e.rowId, label: e.label, start: t2s(e.start), end: t2s(e.end), color: e.color, notes: e.notes };
+        return { id: e.id, rowId: e.rowId, label: e.label, start: t2s(e.start), end: t2s(e.end),
+          startMin: t2s(e.startMin), endMax: t2s(e.endMax), tags: (e.tags || []).slice(),
+          color: e.color, notes: e.notes };
       }),
       phases: doc.phases.map(function (p) { return { id: p.id, label: p.label, time: t2s(p.time), color: p.color, dash: p.dash }; }),
       spans: doc.spans.map(function (s) {
@@ -280,7 +412,7 @@
     if (raw.version && raw.version > VERSION) {
       throw new Error("This timeline was saved by a newer version of the app.");
     }
-    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
+    var doc = { version: VERSION, title: str(raw.title, "Untitled timeline"), rows: [], groups: [], events: [], phases: [], spans: [], links: [], views: [], view: null, settings: defaultSettings() };
     var seen = {};
     function id(v, prefix) {
       v = v == null ? "" : String(v);
@@ -288,7 +420,11 @@
       seen[v] = true;
       return v;
     }
-    raw.rows.forEach(function (r) { if (r) addRow(doc, { id: id(r.id, "r"), name: r.name, color: r.color }); });
+    (raw.groups || []).forEach(function (g) {
+      if (g) doc.groups.push({ id: id(g.id, "g"), name: str(g.name, "Group"), color: color(g.color) || "#5b6b7c", collapsed: !!g.collapsed });
+    });
+    raw.rows.forEach(function (r) { if (r) addRow(doc, { id: id(r.id, "r"), name: r.name, color: r.color, groupId: r.groupId }); });
+    normalizeOrder(doc);
     if (!doc.rows.length) addRow(doc, { name: "Row 1" });
     var rowIds = {};
     doc.rows.forEach(function (r) { rowIds[r.id] = true; });
@@ -297,7 +433,8 @@
       var start = s2t(e.start);
       if (start == null) return;                                 // unusable event
       var rowId = rowIds[e.rowId] ? e.rowId : doc.rows[0].id;     // repair dangling row refs
-      addEvent(doc, { id: id(e.id, "e"), rowId: rowId, label: e.label, start: start, end: s2t(e.end), color: e.color, notes: e.notes });
+      addEvent(doc, { id: id(e.id, "e"), rowId: rowId, label: e.label, start: start, end: s2t(e.end), color: e.color, notes: e.notes,
+        tags: e.tags, startMin: s2t(e.startMin), endMax: s2t(e.endMax) });
     });
     (raw.phases || []).forEach(function (p) {
       var t = p && s2t(p.time);
@@ -328,6 +465,9 @@
     addSpan: addSpan, addLink: addLink, find: find, update: update, remove: remove,
     SETTINGS: SETTINGS, SETTING_DEFAULTS: SETTING_DEFAULTS, defaultSettings: defaultSettings,
     normalizeSettings: normalizeSettings, setSettings: setSettings,
+    normalizeTags: normalizeTags, moveEvent: moveEvent, allTags: allTags,
+    addGroup: addGroup, setRowGroup: setRowGroup, ungroup: ungroup, normalizeOrder: normalizeOrder,
+    blocks: blocks, moveGroup: moveGroup,
     moveRow: moveRow, addView: addView, moveView: moveView, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON
   };
 })();

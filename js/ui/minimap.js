@@ -156,8 +156,23 @@
       g.fillRect(x0, top, Math.max(1, x1 - x0), bottom - top);
     });
     g.globalAlpha = 1;
-    if ((bottom - top - 2) / Math.max(1, doc.rows.length) < MIN_BAND) drawDensity(g, doc, sc, W, top + 2, bottom);
-    else drawBands(g, doc, sc, W, top, bottom);
+    // search / tag filter: hidden events are left out, dimmed ones drawn faintly
+    var f = TL.filter && TL.filter.current(), evs = doc.events, faint = null;
+    if (f) {
+      var hit = doc.events.filter(f.match);
+      if (!f.hide) faint = doc.events.filter(function (e) { return !f.match(e); });
+      evs = hit;
+    }
+    var dense = (bottom - top - 2) / Math.max(1, doc.rows.length) < MIN_BAND, dmax = 0;
+    if (dense && f && !f.hide) { var all = density(doc.events, sc, W); for (var k = 0; k < all.length; k++) if (all[k] > dmax) dmax = all[k]; }
+    if (faint) {
+      g.globalAlpha = 0.25;
+      if (dense) drawDensity(g, doc.events, sc, W, top + 2, bottom, dmax);
+      else drawBands(g, doc, faint, sc, W, top, bottom);
+      g.globalAlpha = 1;
+    }
+    if (dense) drawDensity(g, evs, sc, W, top + 2, bottom, dmax);
+    else drawBands(g, doc, evs, sc, W, top, bottom);
     // phase lines
     doc.phases.forEach(function (p) {
       var x = Math.round(sc.xOf(p.time)) + 0.5;
@@ -171,9 +186,10 @@
   }
 
   /** Many rows: an area chart of how many events run at each moment (square-root scale). */
-  function drawDensity(g, doc, sc, W, top, bottom) {
-    var d = density(doc.events, sc, W), max = 0, i;
+  function drawDensity(g, events, sc, W, top, bottom, scaleMax) {
+    var d = density(events, sc, W), max = 0, i;
     for (i = 0; i < d.length; i++) if (d[i] > max) max = d[i];
+    if (scaleMax) max = scaleMax;   // dimmed + matching layers share one scale
     if (!max) return;
     var h = bottom - top, sq = Math.sqrt(max);
     g.fillStyle = DENSITY;
@@ -189,10 +205,10 @@
   }
 
   /** Few rows: one compressed band per row, events in their colours. */
-  function drawBands(g, doc, sc, W, top, bottom) {
+  function drawBands(g, doc, events, sc, W, top, bottom) {
     var rb = bands(doc.rows.length, top + 1, bottom - 1), rowIdx = {}, rowCol = {};
     doc.rows.forEach(function (r, i) { rowIdx[r.id] = i; rowCol[r.id] = r.color; });
-    doc.events.forEach(function (ev) {
+    events.forEach(function (ev) {
       var b = rb[rowIdx[ev.rowId]];
       if (!b) return;
       var x0 = sc.xOf(ev.start), x1 = ev.end == null ? x0 : sc.xOf(ev.end);
