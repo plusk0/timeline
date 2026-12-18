@@ -36,7 +36,7 @@ Every button has a tooltip with its shortcut. File commands are in the **☰** m
 |---|---|
 | Add an event | Double-click in a row, or use the toolbar |
 | Move / resize | Drag a bar or its edges (Alt = no snapping) |
-| Edit details | Select it, then use the inspector: times, tags, uncertainty, colour, notes |
+| Edit details | Select it, then use the inspector: times, tags, uncertainty, colour, notes, source |
 | Link events | `L`, then click source and target |
 | Group rows | Ctrl-click row headers, then *Group rows*; the chevron collapses the group |
 | Zoom / pan | Ctrl+wheel, `+`/`−`, `F` to fit · Shift+wheel or drag the background |
@@ -58,6 +58,7 @@ CSV or Excel (`.xlsx`, first sheet). Column names are recognised in English and 
 - Tags
 - Color/Farbe
 - Notes/Notizen
+- Source/Quelle (also Reference, Ref, Beleg, URL)
 
 Dates like `2026-03-01 14:30` and `01.03.2026 14:30` work. ☰ → Export → CSV writes the same columns, so you can edit in Excel and import again. See `examples/import-example.csv`.
 

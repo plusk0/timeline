@@ -1,7 +1,7 @@
 /* TL.filter — search and tag filter (UI state, not saved in the file).
  *
  * app.filter = { q: '', tags: [], hide: false }. An event matches when every word of the query
- * occurs in its label, notes, tags, row name or group name (case and accent insensitive) and, if
+ * occurs in its label, notes, source, tags, row name or group name (case and accent insensitive) and, if
  * tags are chosen, it carries any of them. Non-matching events are dimmed (default) or hidden in
  * the timeline, the table, the minimap, the presentation and the SVG/PNG/print exports; the CSV
  * export writes the matching events only.
@@ -26,7 +26,7 @@
 
   /**
    * Match function for filter f on doc, or null when the filter is not active.
-   * Text: every word must occur somewhere (label, notes, tags, row name, group name).
+   * Text: every word must occur somewhere (label, notes, source, tags, row name, group name).
    * Tags: the event has at least one of f.tags (case-insensitive).
    */
   function matcher(doc, f) {
@@ -46,7 +46,7 @@
       var v = true;
       if (nt) v = (ev.tags || []).some(function (t) { return tags[fold(t)]; });
       if (v && ws.length) {
-        var text = fold(ev.label) + '\n' + fold(ev.notes) + '\n' + fold((ev.tags || []).join('\n')) + '\n' + (rows[ev.rowId] || '');
+        var text = fold(ev.label) + '\n' + fold(ev.notes) + '\n' + fold(ev.source) + '\n' + fold((ev.tags || []).join('\n')) + '\n' + (rows[ev.rowId] || '');
         v = ws.every(function (w) { return text.indexOf(w) >= 0; });
       }
       cache[ev.id] = { ev: ev, v: v };

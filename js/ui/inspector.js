@@ -334,6 +334,30 @@
     return wrap;
   }
 
+  /** Source text; an http(s) URL gets a button that opens it in a new tab (nothing else is linked). */
+  function sourceField(id, ev) {
+    var inp = textInput(function () { return ev().source || ''; }, function (v) { commit('Edit source', id, { source: v }); },
+      { tip: 'Where this comes from: a URL or a short citation' });
+    inp.placeholder = 'URL or citation';
+    inp.maxLength = M.SOURCE_MAX;
+    var a = el('a', 'btn icon-only src-open', I('external', 15));
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.setAttribute('data-tip', 'Open source');
+    a.setAttribute('aria-label', 'Open source');
+    refresh(function () {
+      var url = M.sourceUrl(ev().source);
+      if (url) a.href = url; else a.removeAttribute('href');
+      a.hidden = !url;
+    });
+    var f = field('Source', inp);
+    var line = el('div', 'src-line');
+    f.insertBefore(line, inp);
+    line.appendChild(inp);
+    line.appendChild(a);
+    return f;
+  }
+
   // ---- per kind ------------------------------------------------------------------------------
   function buildEvent(id) {
     var ev = function () { return live(id) || {}; };
@@ -378,6 +402,7 @@
     frag.appendChild(field('Colour', colourField(function () { return ev().color; }, function (c) { commit('Colour', id, { color: c }); }, { fallback: fb })));
     frag.appendChild(tagField([id]));
     frag.appendChild(field('Notes', textInput(function () { return ev().notes || ''; }, function (v) { commit('Edit notes', id, { notes: v }); }, { multiline: true, spell: true })));
+    frag.appendChild(sourceField(id, ev));
     frag.appendChild(actions([
       { icon: 'duplicate', label: 'Duplicate', tip: 'Duplicate', key: 'Ctrl+D', onClick: TL.app.cmd.duplicateSel },
       { icon: 'link', tip: 'Link to another event', key: 'L', onClick: TL.app.cmd.toggleLinkTool },

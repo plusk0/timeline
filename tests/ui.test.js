@@ -513,19 +513,21 @@ function groupedDoc() {
   const b = model.addRow(doc, { name: "Presidium" });
   const c = model.addRow(doc, { name: "United Nations" });
   const g = model.addGroup(doc, { name: "Moscow" }, [a.id, b.id]);
-  const e1 = model.addEvent(doc, { rowId: a.id, start: 0, end: 2 * H, label: "First letter", tags: ["Diplomacy"], notes: "Long and emotional" });
+  const e1 = model.addEvent(doc, { rowId: a.id, start: 0, end: 2 * H, label: "First letter", tags: ["Diplomacy"], notes: "Long and emotional",
+    source: "Kennedy Library, ExComm tapes" });
   const e2 = model.addEvent(doc, { rowId: b.id, start: H, end: null, label: "Session", tags: ["Military", "Diplomacy"] });
   const e3 = model.addEvent(doc, { rowId: c.id, start: 3 * H, end: 4 * H, label: "Appeal für Frieden", tags: [] });
   return { doc, rows: [a, b, c], g, ev: [e1, e2, e3] };
 }
 
-test("filter: words must all occur (label, notes, tags, row, group), accents and case ignored", () => {
+test("filter: words must all occur (label, notes, source, tags, row, group), accents and case ignored", () => {
   const { doc, ev } = groupedDoc();
   assert.equal(filter.matcher(doc, { q: "  ", tags: [] }), null, "inactive filter: no matcher");
   assert.equal(filter.active({ q: "", tags: [] }), false);
   const m = (q, tags) => ev.map(filter.matcher(doc, { q, tags: tags || [] }));
   assert.deepEqual(m("letter"), [true, false, false], "label");
   assert.deepEqual(m("EMOTIONAL"), [true, false, false], "notes, case");
+  assert.deepEqual(m("excomm"), [true, false, false], "source");
   assert.deepEqual(m("military"), [false, true, false], "tag text");
   assert.deepEqual(m("presidium"), [false, true, false], "row name");
   assert.deepEqual(m("moscow"), [true, true, false], "group name");
@@ -691,6 +693,7 @@ test("table: display order, sorting by column (empty text last), uncertainty tex
   assert.deepEqual(ids("label", 1), [ev[2].id, ev[0].id, ev[1].id]);
   assert.deepEqual(ids("notes", -1)[0], ev[0].id);
   assert.deepEqual(ids("notes", 1)[0], ev[0].id, "empty notes sort last in both directions");
+  assert.deepEqual(ids("source", -1)[0], ev[0].id, "empty sources sort last");
   assert.deepEqual(ids("dur", 1)[0], ev[1].id, "milestones have the shortest duration");
   assert.equal(table.uncText({ start: 2 * time.DAY, end: 3 * time.DAY, startMin: 0, endMax: 3 * time.DAY + 6 * H }), "−2 d / +6 h");
   assert.equal(table.uncText({ start: 0, end: null, startMin: null, endMax: null }), "");

@@ -5,7 +5,7 @@
   var G = typeof window !== "undefined" ? window : globalThis;
   var TL = G.TL = G.TL || {};
 
-  var COLUMNS = ["Group", "Row", "Label", "Start", "End", "Earliest start", "Latest end", "Tags", "Color", "Notes"];
+  var COLUMNS = ["Group", "Row", "Label", "Start", "End", "Earliest start", "Latest end", "Tags", "Color", "Notes", "Source"];
 
   function cell(v, delim) {
     v = v == null ? "" : String(v);
@@ -30,7 +30,7 @@
     list.forEach(function (e) {
       var r = rows[e.rowId] || {}, g = r.groupId ? groups[r.groupId] : null;
       out.push([g ? g.name : "", r.name || "", e.label, f(e.start), f(e.end), f(e.startMin), f(e.endMax),
-        (e.tags || []).join(", "), e.color || "", e.notes || ""]);
+        (e.tags || []).join(", "), e.color || "", e.notes || "", e.source || ""]);
     });
     return out;
   }

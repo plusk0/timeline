@@ -108,6 +108,21 @@
     return out;
   }
 
+  var SOURCE_MAX = 2000;
+  /** Source (URL or short citation): one line of text; anything but a string is dropped. */
+  function normalizeSource(v) {
+    if (typeof v !== "string") return "";
+    return v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim().slice(0, SOURCE_MAX)
+      .replace(/[\ud800-\udbff]$/, "").trim();   // no half of a surrogate pair at the cut
+  }
+  /** The source as a link target if it is an http(s) URL, else null. */
+  function sourceUrl(v) {
+    v = normalizeSource(v);
+    if (!/^https?:\/\/\S+$/i.test(v)) return null;
+    try { var u = new URL(v); } catch (e) { return null; }
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  }
+
   /** Range order plus uncertainty bounds: startMin must lie before start, endMax after the end
    *  (after start for milestones); otherwise the bound is dropped. */
   function normalizeEvent(ev) {
@@ -119,6 +134,7 @@
     var last = ev.end == null ? ev.start : ev.end;
     if (ev.endMax != null && !(isFinite(ev.endMax) && ev.endMax > last)) ev.endMax = null;
     ev.tags = normalizeTags(ev.tags);
+    ev.source = normalizeSource(ev.source);
   }
 
   /** Shift an event in time including its uncertainty bounds. */
@@ -220,6 +236,7 @@
       end: props.end == null ? null : props.end,
       color: color(props.color),
       notes: str(props.notes),
+      source: normalizeSource(props.source),
       tags: normalizeTags(props.tags),
       startMin: props.startMin == null || props.startMin === "" ? null : +props.startMin,
       endMax: props.endMax == null || props.endMax === "" ? null : +props.endMax
@@ -418,7 +435,7 @@
       events: doc.events.map(function (e) {
         return { id: e.id, rowId: e.rowId, label: e.label, start: t2s(e.start), end: t2s(e.end),
           startMin: t2s(e.startMin), endMax: t2s(e.endMax), tags: (e.tags || []).slice(),
-          color: e.color, notes: e.notes };
+          color: e.color, notes: e.notes, source: e.source || "" };
       }),
       phases: doc.phases.map(function (p) { return { id: p.id, label: p.label, time: t2s(p.time), color: p.color, dash: p.dash }; }),
       spans: doc.spans.map(function (s) {
@@ -471,7 +488,7 @@
       var rowId = ref("r", e.rowId);
       if (!rowId || !rowIds[rowId]) rowId = doc.rows[0].id;      // repair dangling row refs
       addEvent(doc, { id: id(e.id, "e"), rowId: rowId, label: e.label, start: start, end: s2t(e.end), color: e.color, notes: e.notes,
-        tags: e.tags, startMin: s2t(e.startMin), endMax: s2t(e.endMax) });
+        source: e.source, tags: e.tags, startMin: s2t(e.startMin), endMax: s2t(e.endMax) });
     });
     arr(raw.phases).forEach(function (p) {
       var t = p && s2t(p.time);
@@ -502,7 +519,7 @@
     addSpan: addSpan, addLink: addLink, find: find, index: index, update: update, remove: remove,
     SETTINGS: SETTINGS, SETTING_DEFAULTS: SETTING_DEFAULTS, defaultSettings: defaultSettings,
     normalizeSettings: normalizeSettings, setSettings: setSettings,
-    normalizeTags: normalizeTags, moveEvent: moveEvent, clampShift: clampShift, allTags: allTags,
+    normalizeTags: normalizeTags, normalizeSource: normalizeSource, sourceUrl: sourceUrl, SOURCE_MAX: SOURCE_MAX, moveEvent: moveEvent, clampShift: clampShift, allTags: allTags,
     addGroup: addGroup, setRowGroup: setRowGroup, ungroup: ungroup, normalizeOrder: normalizeOrder,
     blocks: blocks, moveGroup: moveGroup,
     moveRow: moveRow, addView: addView, moveView: moveView, duplicate: duplicate, extent: extent, toJSON: toJSON, fromJSON: fromJSON

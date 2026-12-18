@@ -1,6 +1,6 @@
 /* TL.table — the table view: the same document as a sortable, spreadsheet-like list of events.
  *
- * Label, start, end, tags and notes are edited in place (same parsing and rules as the inspector,
+ * Label, start, end, tags, notes and source are edited in place (same parsing and rules as the inspector,
  * one undo step per edit); the row, colour and uncertainty are shown and edited in the inspector.
  * Selection is shared with the timeline and the inspector. A click on a line selects it (Ctrl:
  * toggle, Shift: range); a double-click outside the text fields, or the locate button, shows the
@@ -34,10 +34,11 @@
     { key: 'unc', cls: 'c-unc', label: 'Uncertainty', w: 104, tip: 'Sort by uncertainty (earlier start + later end)' },
     { key: 'tags', cls: 'c-tags', label: 'Tags', w: 150, tip: 'Sort by tags' },
     { key: 'notes', cls: 'c-notes', label: 'Notes', w: null, tip: 'Sort by notes' },
+    { key: 'source', cls: 'c-source', label: 'Source', w: null, tip: 'Sort by source' },
     { key: 'act', cls: 'c-act', label: '', w: 40 }
   ];
 
-  var FIELD_NAMES = { label: 'Label', start: 'Start', end: 'End', tags: 'Tags', notes: 'Notes' };
+  var FIELD_NAMES = { label: 'Label', start: 'Start', end: 'End', tags: 'Tags', notes: 'Notes', source: 'Source' };
   var BAD_TIME = 'Not a date. Use YYYY-MM-DD HH:MM, DD.MM.YYYY, YYYY-MM or YYYY';
   /* Start/end text that did not parse, by event id + field: kept (marked) when the lines are
    * redrawn, as long as the event's value is still the one the field showed. */
@@ -68,7 +69,8 @@
       dur: function (e) { return e.end == null ? -1 : e.end - e.start; },
       unc: uncSpan,
       tags: function (e) { return txt((e.tags || []).join(', ')); },
-      notes: function (e) { return txt(e.notes); }
+      notes: function (e) { return txt(e.notes); },
+      source: function (e) { return txt(e.source); }
     }[sortKey];
     var list = events.slice();
     if (!val) return list.sort(base);
@@ -140,6 +142,7 @@
       '<td class="c-notes">' + (multi
         ? '<div class="tv-ro" data-tip="Several lines: edit in the inspector">' + esc(ev.notes.split('\n')[0]) + ' …</div>'
         : input('notes', ev.notes || '')) + '</td>' +
+      '<td class="c-source">' + input('source', ev.source || '', ' maxlength="' + M.SOURCE_MAX + '"') + '</td>' +
       '<td class="c-act"><button type="button" data-act="locate" data-tip="Show on the timeline" data-key="double-click" aria-label="Show on the timeline">' + I('locate', 15) + '</button></td>' +
       '</tr>';
   }
@@ -319,6 +322,10 @@
     if (!ev) return true;
     var v = inp.value, patch = null, label = 'Edit ' + f;
     if (f === 'label' || f === 'notes') { if (v !== (ev[f] || '')) patch = {}; if (patch) patch[f] = v; }
+    else if (f === 'source') {
+      if (M.normalizeSource(v) !== (ev.source || '')) patch = { source: v };
+      else inp.value = ev.source || '';
+    }
     else if (f === 'tags') {
       var tags = M.normalizeTags(v);
       if (tags.join('\u0001') !== (ev.tags || []).join('\u0001')) patch = { tags: tags };

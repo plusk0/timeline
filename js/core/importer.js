@@ -79,9 +79,11 @@
     group: ["row group", "group", "gruppe", "obergruppe", "parent", "parent group"],
     tags: ["tags", "tag", "schlagwörter", "schlagworte", "stichworte", "keywords"],
     color: ["color", "colour", "farbe"],
-    notes: ["notes", "note", "notizen", "notiz", "comment", "kommentar", "details", "anmerkung", "beschreibung", "bemerkung"]
+    notes: ["notes", "note", "notizen", "notiz", "comment", "kommentar", "details", "anmerkung", "beschreibung", "bemerkung"],
+    source: ["source", "sources", "quelle", "quellen", "reference", "references", "referenz", "ref", "beleg", "belege",
+      "citation", "nachweis", "url"]
   };
-  var FIELDS = ["startMin", "endMax", "start", "end", "label", "row", "group", "tags", "color", "notes"];
+  var FIELDS = ["startMin", "endMax", "start", "end", "label", "row", "group", "tags", "color", "notes", "source"];
 
   function norm(s) { return String(s || "").toLowerCase().replace(/[_\-.:]+/g, " ").replace(/\s+/g, " ").trim(); }
 
@@ -184,7 +186,8 @@
         endMax: cellTime(cell(line, m.endMax)),
         tags: cell(line, m.tags),
         color: TL.model.normalizeColor(cell(line, m.color)),
-        notes: cell(line, m.notes)
+        notes: cell(line, m.notes),
+        source: cell(line, m.source)
       });
       res.added++;
     }

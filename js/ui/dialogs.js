@@ -191,7 +191,7 @@
   // ---- import dialog -------------------------------------------------------------------------
   // every field TL.importer knows (TL.importer.FIELDS), in reading order: where, what, when, more
   var FIELDS = [['group', 'Group'], ['row', 'Row'], ['label', 'Label'], ['start', 'Start'], ['end', 'End'],
-    ['startMin', 'Earliest start'], ['endMax', 'Latest end'], ['tags', 'Tags'], ['color', 'Colour'], ['notes', 'Notes']];
+    ['startMin', 'Earliest start'], ['endMax', 'Latest end'], ['tags', 'Tags'], ['color', 'Colour'], ['notes', 'Notes'], ['source', 'Source']];
 
   function colName(i) {
     var s = ''; i++;

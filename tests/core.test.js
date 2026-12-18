@@ -190,7 +190,7 @@ test("importer: CSV dialects and mapping", () => {
   assert.equal(table.length, 5);
   assert.equal(table[1][1], "Treffen; intern");
   const map = importer.guessMapping(table[0]);
-  assert.deepEqual(map, { start: 2, end: 3, label: 1, row: 0, color: 4, notes: -1, group: -1, tags: -1, startMin: -1, endMax: -1 });
+  assert.deepEqual(map, { start: 2, end: 3, label: 1, row: 0, color: 4, notes: -1, group: -1, tags: -1, startMin: -1, endMax: -1, source: -1 });
   const doc = model.createDocument();
   const res = importer.apply(doc, table, map, { hasHeader: true });
   assert.equal(res.added, 3); assert.equal(res.skipped, 1);
@@ -209,7 +209,7 @@ test("importer: CSV dialects and mapping", () => {
   const en = importer.parseCSV('Label,Start,End,Notes\n"Say ""hi""",2026-01-01 10:00,2026-01-01 11:00,"multi\nline"\n');
   assert.equal(en[1][0], 'Say "hi"');
   assert.equal(en[1][3], "multi\nline");
-  assert.deepEqual(importer.guessMapping(en[0]), { start: 1, end: 2, label: 0, row: -1, color: -1, notes: 3, group: -1, tags: -1, startMin: -1, endMax: -1 });
+  assert.deepEqual(importer.guessMapping(en[0]), { start: 1, end: 2, label: 0, row: -1, color: -1, notes: 3, group: -1, tags: -1, startMin: -1, endMax: -1, source: -1 });
   assert.equal(importer.detectDelimiter("a\tb\tc\n1\t2\t3"), "\t");
   assert.equal(importer.cellTime("46082.5"), Date.UTC(2026, 2, 1, 12)); // Excel serial
   assert.equal(importer.cellTime("2026"), Date.UTC(2026, 0, 1));        // a year, not a serial
@@ -337,25 +337,28 @@ test("exporter: CSV round trip through the importer", () => {
   const r2 = model.addRow(doc, { name: "Krisenstab" });
   model.addGroup(doc, { name: "Behörden" }, [r2.id]);
   model.addEvent(doc, { rowId: r2.id, label: 'Sitzung "A"', start: U(2026, 3, 3, 10), end: U(2026, 3, 3, 12, 15),
-    endMax: U(2026, 3, 3, 13), tags: ["Entscheidung", "intern"], notes: "Zeile 1\nZeile 2", color: "#aa3377" });
-  model.addEvent(doc, { rowId: doc.rows[0].id, label: "Erstmeldung", start: U(2026, 3, 3, 6, 40), startMin: U(2026, 3, 3, 6) });
+    endMax: U(2026, 3, 3, 13), tags: ["Entscheidung", "intern"], notes: "Zeile 1\nZeile 2", color: "#aa3377",
+    source: "https://example.org/a?b=1;c=\"2\"" });
+  model.addEvent(doc, { rowId: doc.rows[0].id, label: "Erstmeldung", start: U(2026, 3, 3, 6, 40), startMin: U(2026, 3, 3, 6),
+    source: "-- Lagebericht Nr. 4" });
   const csv = exporter.toCSV(doc);
-  assert.ok(csv.startsWith("﻿Group;Row;Label;Start;End;Earliest start;Latest end;Tags;Color;Notes\r\n"));
+  assert.ok(csv.startsWith("﻿Group;Row;Label;Start;End;Earliest start;Latest end;Tags;Color;Notes;Source\r\n"));
+  assert.match(csv, /;'-- Lagebericht Nr\. 4\r\n/, "formula guard on the source too");
   assert.match(csv, /"Lage; intern";Erstmeldung;2026-03-03 06:40;;2026-03-03 06:00;/);
   const table = importer.parseCSV(csv);
   const map = importer.guessMapping(table[0]);
-  assert.deepEqual(map, { group: 0, row: 1, label: 2, start: 3, end: 4, startMin: 5, endMax: 6, tags: 7, color: 8, notes: 9 });
+  assert.deepEqual(map, { group: 0, row: 1, label: 2, start: 3, end: 4, startMin: 5, endMax: 6, tags: 7, color: 8, notes: 9, source: 10 });
   const doc2 = model.createDocument();
   const res = importer.apply(doc2, table, map, {});
   assert.equal(res.added, 2); assert.equal(res.groupsCreated, 1);
   const strip = d => d.events.map(e => ({ row: d.rows.find(r => r.id === e.rowId).name, label: e.label, start: e.start, end: e.end,
-    startMin: e.startMin, endMax: e.endMax, tags: e.tags, color: e.color, notes: e.notes })).sort((x, y) => x.start - y.start);
+    startMin: e.startMin, endMax: e.endMax, tags: e.tags, color: e.color, notes: e.notes, source: e.source })).sort((x, y) => x.start - y.start);
   assert.deepEqual(strip(doc2), strip(doc));
   assert.deepEqual(doc2.groups.map(g => g.name), ["Behörden"]);
   assert.equal(doc2.rows.find(r => r.name === "Krisenstab").groupId, doc2.groups[0].id);
   // a lone "Group" column still means the row (backwards compatible)
   assert.deepEqual(importer.guessMapping(["Group", "Label", "Date"]).row, 0);
-  assert.equal(exporter.toCSV(doc, { delimiter: ",", bom: false, events: [] }), "Group,Row,Label,Start,End,Earliest start,Latest end,Tags,Color,Notes\r\n");
+  assert.equal(exporter.toCSV(doc, { delimiter: ",", bom: false, events: [] }), "Group,Row,Label,Start,End,Earliest start,Latest end,Tags,Color,Notes,Source\r\n");
 });
 
 test("exporter: cells that Excel would read as formulas are guarded and round-trip", () => {
@@ -523,4 +526,63 @@ test("fileio: recovered copies survive new autosaves until restored or discarded
   localStorage.setItem = set;
   assert.equal(mem.has("timeline.autosave.v2"), false);
   delete globalThis.localStorage;
+});
+
+test("model: event source (URL or citation) is one line of text from a string only", () => {
+  const doc = model.createDocument();
+  const r = doc.rows[0].id;
+  const e = model.addEvent(doc, { rowId: r, start: 0 });
+  assert.equal(e.source, "", "default");
+  model.update(doc, e.id, { source: "  Kennedy Library,\n\tExComm tapes\u0000 (1962)  " });
+  assert.equal(e.source, "Kennedy Library, ExComm tapes (1962)", "control characters become one space, trimmed");
+  model.update(doc, e.id, { source: { toString() { return "x"; } } });
+  assert.equal(e.source, "", "objects are dropped, not stringified");
+  model.update(doc, e.id, { source: "y".repeat(5000) });
+  assert.equal(e.source.length, model.SOURCE_MAX);
+  model.update(doc, e.id, { source: "a".repeat(model.SOURCE_MAX - 1) + "\u{1F4DA}" });
+  assert.equal(e.source, "a".repeat(model.SOURCE_MAX - 1), "no half surrogate pair at the cut");
+
+  model.update(doc, e.id, { source: "https://www.jfklibrary.org/learn/about-jfk/jfk-in-history/cuban-missile-crisis" });
+  const f = model.addEvent(doc, { rowId: r, start: 1, notes: "n" });
+  const back = model.fromJSON(model.toJSON(doc));
+  assert.deepEqual(back.events.map(x => x.source), [e.source, ""], "round trip; empty source stays empty");
+  assert.ok(JSON.parse(model.toJSON(doc)).events.every(x => typeof x.source === "string"), "always written, like notes");
+  assert.equal(f.source, "");
+
+  const file = JSON.parse(model.toJSON(doc));
+  file.events[0].source = ["https://a.example"];
+  file.events[1].source = 42;
+  delete file.events[0].notes;
+  const d2 = model.fromJSON(JSON.stringify(file));
+  assert.deepEqual(d2.events.map(x => x.source), ["", ""], "non-strings from a file are ignored");
+  delete file.events[0].source; delete file.events[1].source;
+  assert.deepEqual(model.fromJSON(JSON.stringify(file)).events.map(x => x.source), ["", ""], "older files load");
+  file.events[0].source = "<img src=x onerror=alert(1)>";
+  assert.equal(model.fromJSON(JSON.stringify(file)).events[0].source, "<img src=x onerror=alert(1)>", "kept as text (escaped when shown)");
+  assert.equal(model.duplicate(doc, [e.id]).length, 1);
+  assert.equal(doc.events[doc.events.length - 1].source, e.source, "duplicates keep the source");
+});
+
+test("model: only http(s) sources become links", () => {
+  assert.equal(model.sourceUrl("https://example.org/x?y=1#z"), "https://example.org/x?y=1#z");
+  assert.equal(model.sourceUrl(" HTTP://Example.org "), "http://example.org/");
+  for (const bad of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<b>x</b>", "file:///etc/passwd",
+    "ftp://example.org", "//example.org", "example.org", "https://", "https://exa mple.org", "Kennedy Library, ExComm tapes",
+    "java\nscript:alert(1)", "", null, 7, {}]) {
+    assert.equal(model.sourceUrl(bad), null, String(bad));
+  }
+});
+
+test("importer: Source/Quelle and variants map to the source", () => {
+  const m = h => importer.guessMapping(h).source;
+  assert.equal(m(["Start", "Label", "Source"]), 2);
+  assert.equal(m(["Beginn", "Ereignis", "Quelle"]), 2);
+  for (const h of ["Sources", "Quellen", "Reference", "Ref", "Ref.", "Referenz", "Beleg", "Belege", "Citation", "Nachweis", "URL", "Source URL"]) {
+    assert.equal(m(["Start", h]), 1, h);
+  }
+  assert.equal(m(["Start", "Notes"]), -1);
+  const t = importer.parseCSV("Beginn;Ereignis;Quelle\n1962-10-16;ExComm;\"Kennedy Library,\nExComm tapes\"\n1962-10-22;Rede;\n");
+  const doc = model.createDocument();
+  importer.apply(doc, t, null, {});
+  assert.deepEqual(doc.events.map(e => e.source), ["Kennedy Library, ExComm tapes", ""]);
 });
